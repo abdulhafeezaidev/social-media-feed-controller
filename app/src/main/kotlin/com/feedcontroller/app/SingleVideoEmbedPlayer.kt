@@ -92,6 +92,7 @@ fun SingleVideoEmbedPlayer(
     key(safeId) {
         var playerReady by remember { mutableStateOf(false) }
         var isPlaying by remember { mutableStateOf(false) }
+        var isEnded by remember { mutableStateOf(false) }
         var hasVideoRevealed by remember { mutableStateOf(false) }
         var isMuted by remember { mutableStateOf(false) }
         var currentSec by remember { mutableFloatStateOf(0f) }
@@ -186,12 +187,17 @@ fun SingleVideoEmbedPlayer(
                                     PlayerConstants.PlayerState.PLAYING -> {
                                         playerReady = true
                                         isPlaying = true
+                                        isEnded = false
                                     }
-                                    PlayerConstants.PlayerState.PAUSED,
-                                    PlayerConstants.PlayerState.ENDED,
-                                    -> {
+                                    PlayerConstants.PlayerState.PAUSED -> {
                                         playerReady = true
                                         isPlaying = false
+                                        showControls = true
+                                    }
+                                    PlayerConstants.PlayerState.ENDED -> {
+                                        playerReady = true
+                                        isPlaying = false
+                                        isEnded = true
                                         showControls = true
                                     }
                                     PlayerConstants.PlayerState.BUFFERING -> {
@@ -271,24 +277,32 @@ fun SingleVideoEmbedPlayer(
                 }
             }
 
-            // 4. Our Own Sleek Monochrome Controls Overlay (disabled until video has smoothly revealed)
+            // 4. Our Own Sleek Monochrome Controls Overlay
+            // When paused or ended, uses an opaque dark curtain to completely cover YouTube's
+            // "More videos" shelf and pause chrome.
             AnimatedVisibility(
-                visible = hasVideoRevealed && showControls && playerError == null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                visible = hasVideoRevealed && (showControls || !isPlaying) && playerError == null,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(180)),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0x73000000),
-                                    Color(0x4D000000),
-                                    Color(0xB3000000),
-                                ),
-                            ),
+                            if (!isPlaying) {
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFA0F0F0F), Color(0xFA0F0F0F)),
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0x73000000),
+                                        Color(0x4D000000),
+                                        Color(0xB3000000),
+                                    ),
+                                )
+                            },
                         ),
                 ) {
                     // Top-right: Our own Speed & Mute controls (zero duplicate YouTube menus)
@@ -330,6 +344,11 @@ fun SingleVideoEmbedPlayer(
                                     if (isPlaying) {
                                         playerRef?.pause()
                                     } else {
+                                        if (isEnded) {
+                                            playerRef?.seekTo(0f)
+                                            currentSec = 0f
+                                            isEnded = false
+                                        }
                                         playerRef?.play()
                                     }
                                 },
