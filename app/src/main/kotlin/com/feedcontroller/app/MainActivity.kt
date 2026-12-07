@@ -1,52 +1,48 @@
 package com.feedcontroller.app
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,65 +50,64 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.feedcontroller.accessibility.DiagnosticRepository
-import com.feedcontroller.core.model.DiagnosticSnapshot
-import com.feedcontroller.core.model.FocusFeedFormat
-import com.feedcontroller.core.model.FocusPreferences
-import com.feedcontroller.core.model.FocusStats
-import com.feedcontroller.core.model.FocusTopicPreset
+import com.feedcontroller.classifier.MasteryFeedRanker
+import com.feedcontroller.core.model.DwellSignal
+import com.feedcontroller.core.model.MasteryLevel
+import com.feedcontroller.core.model.MasteryTrack
+import com.feedcontroller.core.model.MasteryVideo
+import com.feedcontroller.core.model.SavedInsight
+import com.feedcontroller.data.MasteryRepository
 import com.feedcontroller.data.PreferencesRepository
-import java.net.URLEncoder
+import com.feedcontroller.data.YouTubeAtomFeedFetcher
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val openFocusFeedSignal = mutableIntStateOf(0)
+    private val openFeedSignal = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         PreferencesRepository.init(applicationContext)
-        PreferencesRepository.recordFocusSessionStarted()
+        MasteryRepository.init(applicationContext)
         if (intent?.getBooleanExtra("open_focus_feed", false) == true) {
-            openFocusFeedSignal.intValue += 1
+            openFeedSignal.intValue += 1
         }
 
         setContent {
-            val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colorScheme = colors) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    FocusFeedApp(
-                        openFocusFeedSignal = openFocusFeedSignal.intValue,
-                        onOpenAccessibilitySettings = {
-                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        },
-                        onOpenOverlaySettings = {
-                            startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:$packageName"),
-                                ),
-                            )
-                        },
-                        onOpenNativeYouTubeTopic = { query ->
-                            val encoded = URLEncoder.encode(query, "UTF-8")
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://www.youtube.com/results?search_query=$encoded"),
-                            )
-                            startActivity(intent)
-                        },
-                    )
-                }
+            ObsidianTheme {
+                MasteryFeedRoot(
+                    openFeedSignal = openFeedSignal.intValue,
+                    onOpenAccessibilitySettings = {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    onOpenOverlaySettings = {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName"),
+                            ),
+                        )
+                    },
+                )
             }
         }
     }
@@ -121,34 +116,37 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra("open_focus_feed", false)) {
-            openFocusFeedSignal.intValue += 1
+            openFeedSignal.intValue += 1
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FocusFeedApp(
-    openFocusFeedSignal: Int,
+fun MasteryFeedRoot(
+    openFeedSignal: Int,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
-    onOpenNativeYouTubeTopic: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val masteryState by MasteryRepository.state.collectAsStateWithLifecycle()
+    val shieldPrefs by PreferencesRepository.preferences.collectAsStateWithLifecycle()
+    val shieldStats by PreferencesRepository.stats.collectAsStateWithLifecycle()
     val diagnosticState by DiagnosticRepository.state.collectAsStateWithLifecycle()
-    val preferences by PreferencesRepository.preferences.collectAsStateWithLifecycle()
-    val stats by PreferencesRepository.stats.collectAsStateWithLifecycle()
 
-    var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    val fetcher = remember { YouTubeAtomFeedFetcher() }
+    val ranker = remember { MasteryFeedRanker() }
+
     var selectedTab by remember { mutableIntStateOf(0) }
+    var rawVideos by remember { mutableStateOf<List<MasteryVideo>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var showDisclosureDialog by remember { mutableStateOf(false) }
+    var insightTargetVideo by remember { mutableStateOf<MasteryVideo?>(null) }
 
-    LaunchedEffect(openFocusFeedSignal) {
-        if (openFocusFeedSignal > 0) {
-            selectedTab = 0
-        }
+    LaunchedEffect(openFeedSignal) {
+        if (openFeedSignal > 0) selectedTab = 0
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -161,467 +159,815 @@ fun FocusFeedApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // Fetch official YouTube Atom feeds for the active Mastery Track
+    LaunchedEffect(masteryState.activeTrack) {
+        isLoading = true
+        rawVideos = fetcher.fetchTrackVideos(masteryState.activeTrack)
+        isLoading = false
+    }
+
+    // Compute a STABLE session queue when track, level, or rawVideos changes — never yank the
+    // currently playing video mid-watch when dwell/affinity/bookmarks update!
+    val sessionQueue = remember(rawVideos, masteryState.activeTrack, masteryState.preferredLevel) {
+        ranker.rank(
+            candidates = rawVideos,
+            preferredLevel = masteryState.preferredLevel,
+            watchedVideoIds = masteryState.watchedVideoIds,
+            channelAffinities = masteryState.channelAffinities,
+            mutedChannelIds = masteryState.mutedChannelIds,
+        )
+    }
+
     if (showDisclosureDialog) {
-        ProminentDisclosureDialog(
+        DisclosureModal(
             onDismiss = { showDisclosureDialog = false },
-            onProceedToSettings = {
+            onProceed = {
                 showDisclosureDialog = false
                 onOpenAccessibilitySettings()
             },
         )
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = when (selectedTab) {
-                            0 -> "Focus: ${preferences.activeTopicTitle}"
-                            1 -> "1-Topic Synchronizer"
-                            else -> "Dopamine Shield"
-                        },
-                    )
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Text("▶", fontWeight = FontWeight.Bold) },
-                    label = { Text("Focus Feed") },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Text("◎", fontWeight = FontWeight.Bold) },
-                    label = { Text("1 Topic") },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Text("◈", fontWeight = FontWeight.Bold) },
-                    label = { Text("Shield") },
-                )
-            }
-        },
-    ) { innerPadding ->
+    insightTargetVideo?.let { video ->
+        SaveInsightModal(
+            video = video,
+            onDismiss = { insightTargetVideo = null },
+            onSave = { note ->
+                MasteryRepository.saveInsight(video, note)
+                val currentAff = masteryState.channelAffinities[video.channelId] ?: 0.0
+                // Pass dwellSeconds = 0 so bookmarking never fabricates watch time or prematurely marks watched
+                val signal = DwellSignal(video.videoId, video.channelId, dwellSeconds = 0, wasBookmarked = true)
+                MasteryRepository.recordDwellAndAffinity(signal, ranker.updateChannelAffinity(currentAff, signal))
+                insightTargetVideo = null
+            },
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianColors.Canvas),
+    ) {
+        // Main full-bleed content
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(bottom = 78.dp),
         ) {
             when (selectedTab) {
-                0 -> FocusFeedPlayerTab(
-                    preferences = preferences,
-                    onSwitchTopicClick = { selectedTab = 1 },
-                    onOpenNativeYouTube = { onOpenNativeYouTubeTopic(preferences.activeTopicQuery) },
+                0 -> VerticalMasteryFeedScreen(
+                    track = masteryState.activeTrack,
+                    level = masteryState.preferredLevel,
+                    videos = sessionQueue,
+                    hasMutedChannels = masteryState.mutedChannelIds.isNotEmpty(),
+                    isLoading = isLoading,
+                    onOpenTracks = { selectedTab = 1 },
+                    onUnmuteAll = {
+                        MasteryRepository.unmuteAllChannels()
+                        rawVideos = rawVideos.toList()
+                    },
+                    onCycleLevel = {
+                        val entries = MasteryLevel.entries
+                        val next = entries[(masteryState.preferredLevel.ordinal + 1) % entries.size]
+                        MasteryRepository.selectLevel(next)
+                    },
+                    onSaveInsight = { insightTargetVideo = it },
+                    onBoostCreator = { video ->
+                        val currentAff = masteryState.channelAffinities[video.channelId] ?: 0.0
+                        val signal = DwellSignal(video.videoId, video.channelId, dwellSeconds = 0, wasBoosted = true)
+                        MasteryRepository.recordDwellAndAffinity(signal, ranker.updateChannelAffinity(currentAff, signal))
+                    },
+                    onMuteCreator = { video ->
+                        val currentAff = masteryState.channelAffinities[video.channelId] ?: 0.0
+                        val signal = DwellSignal(video.videoId, video.channelId, dwellSeconds = 0, wasMuted = true)
+                        MasteryRepository.recordDwellAndAffinity(signal, ranker.updateChannelAffinity(currentAff, signal))
+                    },
+                    onDwellRecorded = { video, dwellSec ->
+                        if (dwellSec > 0) {
+                            val currentAff = masteryState.channelAffinities[video.channelId] ?: 0.0
+                            val signal = DwellSignal(video.videoId, video.channelId, dwellSeconds = dwellSec)
+                            MasteryRepository.recordDwellAndAffinity(signal, ranker.updateChannelAffinity(currentAff, signal))
+                        }
+                    },
                 )
-                1 -> TopicSelectorTab(
-                    preferences = preferences,
-                    stats = stats,
-                    onTopicConfirmed = { selectedTab = 0 },
+                1 -> TracksSelectorScreen(
+                    activeTrack = masteryState.activeTrack,
+                    watchedCount = masteryState.watchedVideoIds.size,
+                    onSelectTrack = { track ->
+                        MasteryRepository.selectTrack(track)
+                        selectedTab = 0
+                    },
                 )
-                else -> ShieldTab(
-                    preferences = preferences,
-                    stats = stats,
-                    diagnosticState = diagnosticState,
+                else -> VaultAndShieldScreen(
+                    masteryState = masteryState,
+                    isShieldEnabled = shieldPrefs.isShieldEnabled,
+                    redirectsSaved = shieldStats.redirectsSaved,
+                    isServiceConnected = diagnosticState.isServiceConnected,
                     canDrawOverlays = canDrawOverlays,
                     onRequestAccessibility = { showDisclosureDialog = true },
                     onOpenOverlaySettings = onOpenOverlaySettings,
                 )
             }
         }
+
+        // Floating OLED Glass Bottom Dock
+        FloatingObsidianDock(
+            selectedTab = selectedTab,
+            onSelectTab = { selectedTab = it },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+        )
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun FocusFeedPlayerTab(
-    preferences: FocusPreferences,
-    onSwitchTopicClick: () -> Unit,
-    onOpenNativeYouTube: () -> Unit,
+private fun VerticalMasteryFeedScreen(
+    track: MasteryTrack,
+    level: MasteryLevel,
+    videos: List<MasteryVideo>,
+    hasMutedChannels: Boolean,
+    isLoading: Boolean,
+    onOpenTracks: () -> Unit,
+    onUnmuteAll: () -> Unit,
+    onCycleLevel: () -> Unit,
+    onSaveInsight: (MasteryVideo) -> Unit,
+    onBoostCreator: (MasteryVideo) -> Unit,
+    onMuteCreator: (MasteryVideo) -> Unit,
+    onDwellRecorded: (MasteryVideo, Int) -> Unit,
 ) {
-    val encodedQuery = remember(preferences.activeTopicQuery) {
-        URLEncoder.encode(preferences.activeTopicQuery, "UTF-8")
-    }
-    val feedUrl = remember(encodedQuery, preferences.feedFormat) {
-        "https://m.youtube.com/results?search_query=$encodedQuery&sp=${preferences.feedFormat.youtubeSpParam}"
-    }
-    val currentFeedUrl by rememberUpdatedState(feedUrl)
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val trackAccent = Color(track.accentHex)
 
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var lastLoadedUrl by remember { mutableStateOf("") }
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (isLoading) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator(color = trackAccent, strokeWidth = 2.dp)
+                Text(
+                    text = "Ranking ${track.displayName} stream...",
+                    color = ObsidianColors.TextSecondary,
+                    fontSize = 13.sp,
+                )
+            }
+        } else if (videos.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("No Videos Available", color = ObsidianColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(
+                    "Check internet connection, switch tracks, or unmute muted creators.",
+                    color = ObsidianColors.TextSecondary,
+                    fontSize = 13.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOpenTracks) { Text("Switch Track") }
+                    if (hasMutedChannels) {
+                        OutlinedButton(onClick = onUnmuteAll) { Text("Unmute Creators") }
+                    }
+                }
+            }
+        } else {
+            val pagerState = rememberPagerState(pageCount = { videos.size })
 
-    DisposableEffect(lifecycleOwner, webViewRef) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> webViewRef?.onPause()
-                Lifecycle.Event.ON_RESUME -> webViewRef?.onResume()
-                else -> Unit
+            // Attribute dwell time strictly by video identity (never by fragile index)
+            var activeVideo by remember(videos) { mutableStateOf<MasteryVideo?>(videos.firstOrNull()) }
+            var pageEnteredAtMs by remember(videos) { mutableStateOf(SystemClock.elapsedRealtime()) }
+
+            LaunchedEffect(pagerState.settledPage, videos) {
+                val settled = pagerState.settledPage
+                val currentVideo = videos.getOrNull(settled) ?: return@LaunchedEffect
+                val prev = activeVideo
+                if (prev != null && prev.videoId != currentVideo.videoId) {
+                    val dwellSec = ((SystemClock.elapsedRealtime() - pageEnteredAtMs) / 1000L).toInt()
+                    onDwellRecorded(prev, dwellSec)
+                    activeVideo = currentVideo
+                    pageEnteredAtMs = SystemClock.elapsedRealtime()
+                }
+            }
+
+            VerticalPager(
+                state = pagerState,
+                key = { videos[it].videoId },
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 0,
+            ) { page ->
+                val video = videos[page]
+                val isCurrentPage = pagerState.settledPage == page
+
+                MasteryVideoPage(
+                    video = video,
+                    index = page,
+                    total = videos.size,
+                    trackAccent = trackAccent,
+                    isActive = isCurrentPage,
+                    onSaveInsight = { onSaveInsight(video) },
+                    onBoostCreator = { onBoostCreator(video) },
+                    onMuteCreator = {
+                        onMuteCreator(video)
+                        if (page + 1 < videos.size) {
+                            scope.launch { pagerState.animateScrollToPage(page + 1) }
+                        }
+                    },
+                )
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
-    BackHandler(enabled = canGoBack) {
-        webViewRef?.goBack()
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Compact control strip above the 1-Topic Feed
+        // Top Floating Glass HUD (Track Pill + Mastery Depth Pill)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FocusFeedFormat.entries.forEach { format ->
-                FilterChip(
-                    selected = preferences.feedFormat == format,
-                    onClick = { PreferencesRepository.setFeedFormat(format) },
-                    label = { Text(format.displayName) },
+            GlassPill(
+                onClick = onOpenTracks,
+                borderColor = trackAccent.copy(alpha = 0.45f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(trackAccent),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = track.displayName,
+                    color = ObsidianColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
-            Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onSwitchTopicClick) {
-                Text("Topic")
-            }
-            TextButton(onClick = onOpenNativeYouTube) {
-                Text("YouTube ↗")
+
+            GlassPill(onClick = onCycleLevel) {
+                Text(
+                    text = level.displayName,
+                    color = ObsidianColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
         }
+    }
+}
 
-        AndroidView(
+@Composable
+private fun MasteryVideoPage(
+    video: MasteryVideo,
+    index: Int,
+    total: Int,
+    trackAccent: Color,
+    isActive: Boolean,
+    onSaveInsight: () -> Unit,
+    onBoostCreator: () -> Unit,
+    onMuteCreator: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianColors.Canvas)
+            .statusBarsPadding()
+            .padding(top = 56.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Center Immersive Single-Video Player Stage
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    webChromeClient = WebChromeClient()
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): Boolean {
-                            if (request?.isForMainFrame != true) return false
-                            val uri = request.url ?: return true
-                            val scheme = uri.scheme?.lowercase()
-                            val host = uri.host?.lowercase().orEmpty()
-                            if (scheme != "https" || host !in ALLOWED_WEBVIEW_HOSTS) {
-                                return true
-                            }
-                            val path = uri.path.orEmpty()
-                            if (path == "/" || path.startsWith("/shorts")) {
-                                view?.loadUrl(currentFeedUrl)
-                                return true
-                            }
-                            return false
-                        }
-
-                        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                            super.doUpdateVisitedHistory(view, url, isReload)
-                            canGoBack = view?.canGoBack() == true
-                        }
-
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            canGoBack = view?.canGoBack() == true
-                            val host = Uri.parse(url.orEmpty()).host?.lowercase().orEmpty()
-                            if (host in ALLOWED_WEBVIEW_HOSTS) {
-                                view?.evaluateJavascript(DISTRACTION_STRIP_JS, null)
-                            }
-                        }
-                    }
-                    lastLoadedUrl = feedUrl
-                    loadUrl(feedUrl)
-                    webViewRef = this
-                }
-            },
-            update = { view ->
-                webViewRef = view
-                if (lastLoadedUrl != feedUrl) {
-                    lastLoadedUrl = feedUrl
-                    view.loadUrl(feedUrl)
-                }
-            },
-            onRelease = { view ->
-                webViewRef = null
-                canGoBack = false
-                view.stopLoading()
-                view.loadUrl("about:blank")
-                view.onPause()
-                view.removeAllViews()
-                view.destroy()
-            },
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TopicSelectorTab(
-    preferences: FocusPreferences,
-    stats: FocusStats,
-    onTopicConfirmed: () -> Unit,
-) {
-    var customTopicInput by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("LOCKED FOCUS TOPIC", style = MaterialTheme.typography.labelMedium)
-                Text(
-                    text = preferences.activeTopicTitle,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Your entire Focus Feed & Redirect Shield are synchronized to this single topic.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    MetricItem("Redirects Saved", stats.redirectsSaved.toString())
-                    MetricItem("Focus Sessions", stats.focusSessionsStarted.toString())
-                }
-            }
-        }
-
-        Text("Lock Any Custom Topic", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(
-            value = customTopicInput,
-            onValueChange = { customTopicInput = it },
-            label = { Text("e.g., Kotlin Coroutines, Surah Kahf, GPU Architecture") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(
-            onClick = {
-                PreferencesRepository.setCustomTopic(customTopicInput)
-                customTopicInput = ""
-                onTopicConfirmed()
-            },
-            enabled = customTopicInput.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Sync Feed to Custom Topic")
-        }
-
-        Text("Or Pick a Productive Focus Topic", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FocusTopicPreset.entries.forEach { preset ->
-                FilterChip(
-                    selected = preferences.activeTopicTitle == preset.displayName,
-                    onClick = {
-                        PreferencesRepository.selectPresetTopic(preset)
-                        onTopicConfirmed()
-                    },
-                    label = { Text(preset.displayName) },
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .aspectRatio(16f / 9f),
+                shape = RoundedCornerShape(20.dp),
+                color = ObsidianColors.SurfaceElevated,
+                border = BorderStroke(1.dp, ObsidianColors.Hairline),
+            ) {
+                SingleVideoEmbedPlayer(
+                    videoId = video.videoId,
+                    isActive = isActive,
                 )
             }
         }
-    }
-}
 
-@Composable
-private fun ShieldTab(
-    preferences: FocusPreferences,
-    stats: FocusStats,
-    diagnosticState: DiagnosticRepository.DiagnosticUiState,
-    canDrawOverlays: Boolean,
-    onRequestAccessibility: () -> Unit,
-    onOpenOverlaySettings: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = if (diagnosticState.isServiceConnected && preferences.isShieldEnabled) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-            ),
+        // Bottom Glass Metadata & Action Bar
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = ObsidianColors.SurfaceElevated,
+            border = BorderStroke(1.dp, ObsidianColors.Hairline),
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (preferences.isShieldEnabled) "Slot-Machine Shield ON" else "Shield Paused",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "Redirects you from Instagram Reels, Facebook Reels & YouTube Shorts back to \"${preferences.activeTopicTitle}\".",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Switch(
-                        checked = preferences.isShieldEnabled,
-                        onCheckedChange = { PreferencesRepository.setShieldEnabled(it) },
+                    Text(
+                        text = video.rankReason.uppercase(),
+                        color = trackAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp,
+                    )
+                    Text(
+                        text = "${index + 1} / $total",
+                        color = ObsidianColors.TextMuted,
+                        fontSize = 11.sp,
                     )
                 }
 
-                if (preferences.isOnBreak()) {
-                    OutlinedButton(onClick = { PreferencesRepository.endBreakNow() }) {
-                        Text("On 2-Min Break · Tap to Resume Shield Now")
+                Text(
+                    text = video.title,
+                    color = ObsidianColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 21.sp,
+                )
+
+                Text(
+                    text = video.channelName,
+                    color = ObsidianColors.TextSecondary,
+                    fontSize = 13.sp,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ActionChipButton(
+                        label = "Save Insight",
+                        accent = ObsidianColors.AccentEmerald,
+                        modifier = Modifier.weight(1f),
+                        onClick = onSaveInsight,
+                    )
+                    ActionChipButton(
+                        label = "More Like This",
+                        accent = trackAccent,
+                        modifier = Modifier.weight(1f),
+                        onClick = onBoostCreator,
+                    )
+                    ActionChipButton(
+                        label = "Mute",
+                        accent = ObsidianColors.TextSecondary,
+                        onClick = onMuteCreator,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TracksSelectorScreen(
+    activeTrack: MasteryTrack,
+    watchedCount: Int,
+    onSelectTrack: (MasteryTrack) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "MASTERY TRACKS",
+                    color = ObsidianColors.AccentPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                )
+                Text(
+                    text = "Lock 1 Topic",
+                    color = ObsidianColors.TextPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Vetted creators only · Zero clickbait · $watchedCount videos mastered",
+                    color = ObsidianColors.TextSecondary,
+                    fontSize = 13.sp,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+
+        items(MasteryTrack.entries) { track ->
+            val selected = track == activeTrack
+            val accent = Color(track.accentHex)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectTrack(track) },
+                shape = RoundedCornerShape(18.dp),
+                color = if (selected) accent.copy(alpha = 0.12f) else ObsidianColors.SurfaceElevated,
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) accent else ObsidianColors.Hairline,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(accent),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = track.displayName,
+                                color = ObsidianColors.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = track.tagline,
+                            color = ObsidianColors.TextSecondary,
+                            fontSize = 13.sp,
+                        )
+                        Text(
+                            text = track.channels.joinToString(" · ") { it.name },
+                            color = ObsidianColors.TextMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (selected) {
+                        Text(
+                            text = "ACTIVE",
+                            color = accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
+            }
+        }
+    }
+}
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onRequestAccessibility) {
-                        Text(if (diagnosticState.isServiceConnected) "Accessibility ON" else "Enable Service")
+@Composable
+private fun VaultAndShieldScreen(
+    masteryState: MasteryRepository.MasteryState,
+    isShieldEnabled: Boolean,
+    redirectsSaved: Long,
+    isServiceConnected: Boolean,
+    canDrawOverlays: Boolean,
+    onRequestAccessibility: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Text(
+                text = "INSIGHTS VAULT",
+                color = ObsidianColors.AccentEmerald,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+            )
+            Text(
+                text = "Your Mastery Telemetry",
+                color = ObsidianColors.TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        // Behavioral Telemetry Grid
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianColors.SurfaceElevated,
+                border = BorderStroke(1.dp, ObsidianColors.Hairline),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    StatCell("${masteryState.stats.focusMinutes}m", "Focus Time")
+                    StatCell("${masteryState.stats.completionRatePercent}%", "Deep Watch")
+                    StatCell("${masteryState.savedInsights.size}", "Insights")
+                    StatCell("$redirectsSaved", "Redirects")
+                }
+            }
+        }
+
+        // Compact Dopamine Shield Card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianColors.SurfaceElevated,
+                border = BorderStroke(1.dp, ObsidianColors.Hairline),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Reels & Shorts Redirect Shield",
+                                color = ObsidianColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Pulls you back to ${masteryState.activeTrack.displayName} if you open random feeds.",
+                                color = ObsidianColors.TextSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        Switch(
+                            checked = isShieldEnabled,
+                            onCheckedChange = { PreferencesRepository.setShieldEnabled(it) },
+                        )
                     }
-                    OutlinedButton(onClick = onOpenOverlaySettings) {
-                        Text(if (canDrawOverlays) "Overlay Ready" else "Enable Overlay")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onRequestAccessibility) {
+                            Text(if (isServiceConnected) "Service ON" else "Enable Service", fontSize = 12.sp)
+                        }
+                        OutlinedButton(onClick = onOpenOverlaySettings) {
+                            Text(if (canDrawOverlays) "Overlay Ready" else "Enable Overlay", fontSize = 12.sp)
+                        }
                     }
                 }
             }
         }
 
+        item {
+            Text(
+                text = "Saved Insights (${masteryState.savedInsights.size})",
+                color = ObsidianColors.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        if (masteryState.savedInsights.isEmpty()) {
+            item {
+                Text(
+                    text = "Tap 'Save Insight' on any video in your Mastery Feed to build your personal knowledge vault.",
+                    color = ObsidianColors.TextMuted,
+                    fontSize = 13.sp,
+                )
+            }
+        } else {
+            items(masteryState.savedInsights, key = { it.id }) { insight ->
+                InsightVaultCard(
+                    insight = insight,
+                    onDelete = { MasteryRepository.deleteInsight(insight.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsightVaultCard(insight: SavedInsight, onDelete: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = ObsidianColors.SurfaceElevated,
+        border = BorderStroke(1.dp, ObsidianColors.Hairline),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${insight.trackName} · ${insight.channelName}",
+                    color = ObsidianColors.AccentEmerald,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "✕",
+                    color = ObsidianColors.TextMuted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.clickable { onDelete() }.padding(4.dp),
+                )
+            }
+            Text(
+                text = insight.note,
+                color = ObsidianColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = insight.videoTitle,
+                color = ObsidianColors.TextMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingObsidianDock(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = ObsidianColors.SurfaceGlass,
+        border = BorderStroke(1.dp, ObsidianColors.Hairline),
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            DockItem("Feed", selected = selectedTab == 0) { onSelectTab(0) }
+            DockItem("Tracks", selected = selectedTab == 1) { onSelectTab(1) }
+            DockItem("Vault", selected = selectedTab == 2) { onSelectTab(2) }
+        }
+    }
+}
+
+@Composable
+private fun DockItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) ObsidianColors.AccentPrimary.copy(alpha = 0.22f) else Color.Transparent,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) ObsidianColors.TextPrimary else ObsidianColors.TextMuted,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun GlassPill(
+    onClick: () -> Unit,
+    borderColor: Color = ObsidianColors.Hairline,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.clickable { onClick() },
+        shape = RoundedCornerShape(20.dp),
+        color = ObsidianColors.SurfaceGlass,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Recent Redirects (${diagnosticState.snapshots.size}) · Saved: ${stats.redirectsSaved}",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            TextButton(onClick = { DiagnosticRepository.clearSession() }) {
-                Text("Clear")
-            }
-        }
-
-        if (diagnosticState.snapshots.isEmpty()) {
-            Text(
-                text = "When Shield is ON, opening Instagram Reels, Facebook Reels, or YouTube Shorts will offer a 1-tap jump back to your 1-Topic Focus Feed.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                items(diagnosticState.snapshots, key = { it.id }) { snapshot ->
-                    SnapshotRow(snapshot)
-                }
-            }
+            content()
         }
     }
 }
 
 @Composable
-private fun MetricItem(label: String, value: String) {
-    Column {
-        Text(text = value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(text = label, style = MaterialTheme.typography.labelMedium)
-    }
-}
-
-@Composable
-private fun SnapshotRow(snapshot: DiagnosticSnapshot) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "#${snapshot.id} · ${snapshot.platform.displayName}",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = snapshot.decisionSummary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProminentDisclosureDialog(
-    onDismiss: () -> Unit,
-    onProceedToSettings: () -> Unit,
+private fun ActionChipButton(
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
+    Surface(
+        modifier = modifier.clickable { onClick() },
+        shape = RoundedCornerShape(12.dp),
+        color = accent.copy(alpha = 0.15f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatCell(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = ObsidianColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = ObsidianColors.TextMuted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun SaveInsightModal(
+    video: MasteryVideo,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var note by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Accessibility Service Disclosure") },
+        containerColor = ObsidianColors.SurfaceElevated,
+        title = { Text("Save Insight", color = ObsidianColors.TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
-            Text(
-                "FocusFeed uses Android's Accessibility Service solely to detect when you open " +
-                    "Instagram Reels, Facebook Reels, or YouTube Shorts so it can offer a 1-tap " +
-                    "redirect back to your chosen 1-Topic Focus Feed.\n\n" +
-                    "• Never reads Direct Messages, browsers, passwords, or keystrokes\n" +
-                    "• Never performs automated swiping or clicking\n" +
-                    "• Does not record your screen or send any accessibility data off your device",
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(video.title, color = ObsidianColors.TextSecondary, fontSize = 12.sp, maxLines = 2)
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("1-line takeaway (optional)") },
+                    singleLine = true,
+                )
+            }
         },
         confirmButton = {
-            Button(onClick = onProceedToSettings) {
-                Text("Open Settings")
+            Button(
+                onClick = { onSave(note) },
+                colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.AccentEmerald),
+            ) {
+                Text("Save to Vault", color = Color(0xFF07090E))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
 }
 
-private val ALLOWED_WEBVIEW_HOSTS = setOf(
-    "m.youtube.com",
-    "www.youtube.com",
-    "youtube.com",
-    "youtu.be",
-)
-
-private const val DISTRACTION_STRIP_JS = """
-(function() {
-  try {
-    var style = document.getElementById('focusfeed-strip-style');
-    if (!style) {
-      style = document.createElement('style');
-      style.id = 'focusfeed-strip-style';
-      style.innerHTML = 'ytm-pivot-bar-renderer, ytm-reel-shelf-renderer, .pivot-bar-item-tab { display: none !important; }';
-      document.head.appendChild(style);
-    }
-  } catch (e) {}
-})();
-"""
+@Composable
+private fun DisclosureModal(
+    onDismiss: () -> Unit,
+    onProceed: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianColors.SurfaceElevated,
+        title = { Text("Accessibility Service Disclosure", color = ObsidianColors.TextPrimary) },
+        text = {
+            Text(
+                "FocusFeed uses Android's Accessibility Service solely to detect when you open " +
+                    "Instagram Reels, Facebook Reels, or YouTube Shorts so it can offer a 1-tap " +
+                    "redirect back to your Mastery Feed.\n\n" +
+                    "• Never performs automated swiping\n" +
+                    "• Never reads browsers, passwords, or keystrokes\n" +
+                    "• Zero accessibility data leaves your device",
+                color = ObsidianColors.TextSecondary,
+                fontSize = 13.sp,
+            )
+        },
+        confirmButton = { Button(onClick = onProceed) { Text("Open Settings") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
