@@ -581,7 +581,7 @@ private fun FacebookReelsPage(
             )
             ReelsRailAction(
                 icon = Icons.Rounded.Close,
-                label = "Mute",
+                label = "Hide",
                 onClick = onMuteCreator,
             )
         }

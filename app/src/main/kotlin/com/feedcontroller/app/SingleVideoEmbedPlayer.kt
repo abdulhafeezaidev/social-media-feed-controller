@@ -4,25 +4,49 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -32,13 +56,15 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
+import kotlinx.coroutines.delay
 
 /**
- * Native hardware-accelerated YouTube player using android-youtube-player 13.0.0.
+ * Custom-skinned native video player using android-youtube-player 13.0.0 with controls(0).
  *
- * Fixes the upstream YouTube www-widgetapi.js "Uncaught Error: Invalid video id" bug by:
- * 1. Using android-youtube-player 13.0.0 with context-aware IFramePlayerOptions.Builder(ctx)
- * 2. Passing the validated videoId directly into playerView.initialize(..., videoId = safeId)
+ * - Hides YouTube's built-in red bar, title bar, and duplicate settings chrome
+ * - Intercepts taps cleanly with our own monochrome Play/Pause, -10s/+10s seek,
+ *   thin white scrubber bar, playback speed (1x/1.25x/1.5x/2x), and Mute controls
+ * - Auto-hides controls after 2.5s while playing for an uncluttered cinematic canvas
  */
 @Composable
 fun SingleVideoEmbedPlayer(
@@ -64,11 +90,37 @@ fun SingleVideoEmbedPlayer(
 
     key(safeId) {
         var playerReady by remember { mutableStateOf(false) }
+        var isPlaying by remember { mutableStateOf(false) }
+        var isMuted by remember { mutableStateOf(false) }
+        var currentSec by remember { mutableFloatStateOf(0f) }
+        var durationSec by remember { mutableFloatStateOf(0f) }
+        var speedIndex by remember { mutableIntStateOf(0) }
+        var showControls by remember { mutableStateOf(false) }
         var playerError by remember { mutableStateOf<String?>(null) }
+
+        var playerRef by remember { mutableStateOf<YouTubePlayer?>(null) }
         var playerViewRef: YouTubePlayerView? = remember { null }
+
+        val speeds = remember {
+            listOf(
+                PlayerConstants.PlaybackRate.RATE_1 to "1x",
+                PlayerConstants.PlaybackRate.RATE_1_25 to "1.25x",
+                PlayerConstants.PlaybackRate.RATE_1_5 to "1.5x",
+                PlayerConstants.PlaybackRate.RATE_2 to "2x",
+            )
+        }
+
+        // Auto-hide custom controls after 2.5s while playing
+        LaunchedEffect(showControls, isPlaying) {
+            if (showControls && isPlaying) {
+                delay(2_500L)
+                showControls = false
+            }
+        }
 
         DisposableEffect(lifecycleOwner) {
             onDispose {
+                playerRef = null
                 playerViewRef?.let { view ->
                     lifecycleOwner.lifecycle.removeObserver(view)
                     view.release()
@@ -83,6 +135,7 @@ fun SingleVideoEmbedPlayer(
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
+            // 1. Chromeless YouTubePlayerView (controls = 0)
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
@@ -97,9 +150,10 @@ fun SingleVideoEmbedPlayer(
                     lifecycleOwner.lifecycle.addObserver(playerView)
 
                     val options = IFramePlayerOptions.Builder(ctx)
-                        .controls(1)
+                        .controls(0)
                         .rel(0)
                         .ivLoadPolicy(3)
+                        .ccLoadPolicy(0)
                         .autoplay(1)
                         .build()
 
@@ -107,6 +161,7 @@ fun SingleVideoEmbedPlayer(
                         object : AbstractYouTubePlayerListener() {
                             override fun onReady(youTubePlayer: YouTubePlayer) {
                                 Log.d("FocusPlayer", "onReady videoId=$safeId")
+                                playerRef = youTubePlayer
                                 playerReady = true
                                 playerError = null
                                 youTubePlayer.loadVideo(safeId, 0f)
@@ -117,12 +172,31 @@ fun SingleVideoEmbedPlayer(
                                 state: PlayerConstants.PlayerState,
                             ) {
                                 Log.d("FocusPlayer", "state=$state videoId=$safeId")
-                                if (state == PlayerConstants.PlayerState.PLAYING ||
-                                    state == PlayerConstants.PlayerState.PAUSED ||
-                                    state == PlayerConstants.PlayerState.BUFFERING
-                                ) {
-                                    playerReady = true
+                                when (state) {
+                                    PlayerConstants.PlayerState.PLAYING -> {
+                                        playerReady = true
+                                        isPlaying = true
+                                    }
+                                    PlayerConstants.PlayerState.PAUSED,
+                                    PlayerConstants.PlayerState.ENDED,
+                                    -> {
+                                        playerReady = true
+                                        isPlaying = false
+                                        showControls = true
+                                    }
+                                    PlayerConstants.PlayerState.BUFFERING -> {
+                                        playerReady = true
+                                    }
+                                    else -> Unit
                                 }
+                            }
+
+                            override fun onCurrentSecond(youTubePlayer: YouTubePlayer, second: Float) {
+                                currentSec = second
+                            }
+
+                            override fun onVideoDuration(youTubePlayer: YouTubePlayer, duration: Float) {
+                                durationSec = duration
                             }
 
                             override fun onError(
@@ -147,11 +221,181 @@ fun SingleVideoEmbedPlayer(
                     playerView
                 },
                 onRelease = { view ->
+                    playerRef = null
                     lifecycleOwner.lifecycle.removeObserver(view)
                     view.release()
                     playerViewRef = null
                 },
             )
+
+            // 2. Full-surface touch shield so tapping NEVER opens YouTube's built-in title/logo/links
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        showControls = !showControls
+                    },
+            )
+
+            // 3. Minimal thin white progress line at bottom even when controls are hidden
+            if (playerReady && !showControls && durationSec > 0f) {
+                val fraction = (currentSec / durationSec).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(Color(0x33FFFFFF)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(2.dp)
+                            .background(Color.White),
+                    )
+                }
+            }
+
+            // 4. Our Own Sleek Monochrome Controls Overlay (auto-fades cleanly)
+            AnimatedVisibility(
+                visible = playerReady && showControls && playerError == null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0x73000000),
+                                    Color(0x4D000000),
+                                    Color(0xB3000000),
+                                ),
+                            ),
+                        ),
+                ) {
+                    // Top-right: Our own Speed & Mute controls (zero duplicate YouTube menus)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MiniControlPill(label = speeds[speedIndex].second) {
+                            val nextIdx = (speedIndex + 1) % speeds.size
+                            speedIndex = nextIdx
+                            playerRef?.setPlaybackRate(speeds[nextIdx].first)
+                        }
+                        MiniControlPill(label = if (isMuted) "Muted" else "Sound") {
+                            isMuted = !isMuted
+                            if (isMuted) playerRef?.mute() else playerRef?.unMute()
+                        }
+                    }
+
+                    // Center: -10s · Play/Pause · +10s
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MiniControlPill(label = "-10s") {
+                            val target = (currentSec - 10f).coerceAtLeast(0f)
+                            playerRef?.seekTo(target)
+                            currentSec = target
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xCCFFFFFF))
+                                .clickable {
+                                    if (isPlaying) {
+                                        playerRef?.pause()
+                                    } else {
+                                        playerRef?.play()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isPlaying) {
+                                // Clean monochrome pause bars
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 4.dp, height = 18.dp)
+                                            .background(Color.Black, RoundedCornerShape(2.dp)),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 4.dp, height = 18.dp)
+                                            .background(Color.Black, RoundedCornerShape(2.dp)),
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                        }
+
+                        MiniControlPill(label = "+10s") {
+                            val target = (currentSec + 10f).coerceAtMost(durationSec.coerceAtLeast(currentSec + 10f))
+                            playerRef?.seekTo(target)
+                            currentSec = target
+                        }
+                    }
+
+                    // Bottom: Monochrome Scrubber + Timecode
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = formatSeconds(currentSec),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = formatSeconds(durationSec),
+                                color = MonochromeColors.TextSecondary,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        if (durationSec > 0f) {
+                            Slider(
+                                value = currentSec.coerceIn(0f, durationSec),
+                                onValueChange = { next ->
+                                    currentSec = next
+                                    playerRef?.seekTo(next)
+                                },
+                                valueRange = 0f..durationSec,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color(0x4DFFFFFF),
+                                ),
+                                modifier = Modifier.height(26.dp),
+                            )
+                        }
+                    }
+                }
+            }
 
             if (!playerReady && playerError == null) {
                 CircularProgressIndicator(
@@ -170,17 +414,40 @@ fun SingleVideoEmbedPlayer(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(err, color = MonochromeColors.TextSecondary, fontSize = 13.sp)
-                    Box(modifier = Modifier.padding(top = 12.dp)) {
-                        NeutralPill(label = "Open in YouTube ↗", emphasized = true) {
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://www.youtube.com/watch?v=$safeId"),
-                            )
-                            context.startActivity(intent)
-                        }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    NeutralPill(label = "Open Externally ↗", emphasized = true) {
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.youtube.com/watch?v=$safeId"),
+                        )
+                        context.startActivity(intent)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun MiniControlPill(label: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.clickable { onClick() },
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0x991C1C1E),
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+private fun formatSeconds(sec: Float): String {
+    val total = sec.toInt().coerceAtLeast(0)
+    val mins = total / 60
+    val rem = total % 60
+    return "%d:%02d".format(mins, rem)
 }
