@@ -23,6 +23,21 @@ enum class FilterStrictness(val displayName: String, val description: String) {
 }
 
 /**
+ * Supported short-form social feed platforms.
+ */
+enum class FeedPlatform(val displayName: String, val packageNames: Set<String>) {
+    INSTAGRAM_REELS("Instagram Reels", setOf("com.instagram.android")),
+    FACEBOOK_REELS("Facebook Reels", setOf("com.facebook.katana", "com.facebook.lite")),
+    YOUTUBE_SHORTS("YouTube Shorts", setOf("com.google.android.youtube")),
+    ;
+
+    companion object {
+        fun fromPackageName(packageName: String?): FeedPlatform? =
+            if (packageName == null) null else entries.firstOrNull { packageName in it.packageNames }
+    }
+}
+
+/**
  * Coarse UI surface classification inside the target app so private surfaces
  * (such as Direct Messages or input fields) are never inspected.
  */
@@ -47,19 +62,20 @@ data class ReelMetadata(
     val screenContext: ScreenContext,
     val extractionTimeMs: Long,
     val capturedAtEpochMs: Long,
+    val platform: FeedPlatform = FeedPlatform.INSTAGRAM_REELS,
 ) {
     val hasUsableText: Boolean
         get() = !captionText.isNullOrBlank() || hashtags.isNotEmpty() || !creatorHandle.isNullOrBlank()
 
     /**
      * Stable lightweight fingerprint for deduplicating repeated accessibility events
-     * on the same currently visible Reel.
+     * on the same currently visible Reel/Short.
      */
     fun contentFingerprint(): String {
         val creator = creatorHandle?.lowercase().orEmpty()
         val captionPrefix = captionText?.trim()?.take(64)?.lowercase().orEmpty()
         val audio = audioLabel?.trim()?.take(32)?.lowercase().orEmpty()
-        return "$screenContext|$creator|$captionPrefix|$audio"
+        return "$platform|$screenContext|$creator|$captionPrefix|$audio"
     }
 }
 
@@ -135,4 +151,5 @@ data class DiagnosticSnapshot(
     val extractionTimeMs: Long,
     val capturedAtEpochMs: Long,
     val decisionSummary: String = "Read-only",
+    val platform: FeedPlatform = FeedPlatform.INSTAGRAM_REELS,
 )

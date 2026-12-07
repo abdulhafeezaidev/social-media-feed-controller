@@ -22,7 +22,7 @@ import com.feedcontroller.data.PreferencesRepository
  */
 class FeedAccessibilityService : AccessibilityService() {
 
-    private val extractor = InstagramReelsExtractor()
+    private val extractorRegistry = PlatformExtractorRegistry()
     private val policyEngine = FilterPolicyEngine()
     private var overlayController: CoPilotOverlayController? = null
 
@@ -42,7 +42,8 @@ class FeedAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (event.packageName?.toString() != INSTAGRAM_PACKAGE) {
+        val extractor = extractorRegistry.forPackage(event.packageName?.toString())
+        if (extractor == null) {
             overlayController?.hide()
             return
         }
@@ -137,7 +138,6 @@ class FeedAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private const val INSTAGRAM_PACKAGE = "com.instagram.android"
         private const val DEBOUNCE_INTERVAL_MS = 350L
         private const val MAX_TREE_DEPTH = 18
     }

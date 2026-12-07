@@ -526,7 +526,7 @@ private fun SnapshotRow(snapshot: DiagnosticSnapshot) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "#${snapshot.id} · ${snapshot.screenContext}",
+                text = "#${snapshot.id} · ${snapshot.platform.displayName} · ${snapshot.screenContext}",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -557,8 +557,9 @@ private fun ProminentDisclosureDialog(
         text = {
             Text(
                 "Feed Controller uses Android's Accessibility Service solely to inspect visible " +
-                    "captions, hashtags, and creator handles on Instagram Reels locally on your device.\n\n" +
-                    "• Never reads Direct Messages, passwords, or keystrokes\n" +
+                    "captions, titles, hashtags, and creator handles on Instagram Reels, Facebook Reels, " +
+                    "and YouTube Shorts locally on your device.\n\n" +
+                    "• Never reads Direct Messages, browsers, passwords, or keystrokes\n" +
                     "• Does not record your screen\n" +
                     "• Has zero internet permission — nothing leaves your device\n" +
                     "• Never auto-scrolls or clicks without your action",

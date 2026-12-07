@@ -1,6 +1,7 @@
 package com.feedcontroller.accessibility
 
 import com.feedcontroller.core.model.DiagnosticSnapshot
+import com.feedcontroller.core.model.FeedPlatform
 import com.feedcontroller.core.model.ReelMetadata
 import com.feedcontroller.core.model.ScreenContext
 
@@ -14,7 +15,9 @@ import com.feedcontroller.core.model.ScreenContext
  */
 class InstagramReelsExtractor(
     private val maxNodesToVisit: Int = 250,
-) {
+) : FeedPlatformExtractor {
+    override val platform: FeedPlatform = FeedPlatform.INSTAGRAM_REELS
+
     data class ExtractionResult(
         val metadata: ReelMetadata,
         val nodeCountVisited: Int,
@@ -31,13 +34,14 @@ class InstagramReelsExtractor(
             nodeCountVisited = nodeCountVisited,
             extractionTimeMs = metadata.extractionTimeMs,
             capturedAtEpochMs = metadata.capturedAtEpochMs,
+            platform = metadata.platform,
         )
     }
 
-    fun extract(
+    override fun extract(
         root: NodeSnapshot,
-        extractionTimeMs: Long = 0L,
-        capturedAtEpochMs: Long = System.currentTimeMillis(),
+        extractionTimeMs: Long,
+        capturedAtEpochMs: Long,
     ): ExtractionResult {
         val flattened = ArrayList<NodeSnapshot>(64)
         collectSafeNodes(root, flattened)

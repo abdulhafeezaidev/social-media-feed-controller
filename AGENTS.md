@@ -10,8 +10,7 @@
 
 - **Project:** Social Media Feed Controller (**Mindful Feed Co-Pilot** — Approach #2)
 - **Platform:** Android (Kotlin + Jetpack Compose, minSdk 26, targetSdk 35, compileSdk 35)
-- **Initial Target:** Instagram Reels (`com.instagram.android`)
-- **Future Targets:** YouTube Shorts, Facebook Reels (isolated behind `PlatformAdapter`)
+- **Supported Targets:** Instagram Reels (`com.instagram.android`), Facebook Reels (`com.facebook.katana`, `com.facebook.lite`), YouTube Shorts (`com.google.android.youtube`) — isolated behind `FeedPlatformExtractor` & `PlatformExtractorRegistry`.
 - **Core Strategy (Approved):**
   1. **Phase 1 (Current):** Build a **strictly read-only** Instagram Reels Accessibility Inspector to empirically validate caption/hashtag/creator accessibility on a real Android device.
   2. **Phase 2:** Build a 100% local, zero-network **Hybrid Lexicon + Hashtag + Creator Memory Classifier** (`:core-classifier`) and Preferences UI (`:core-data`).
