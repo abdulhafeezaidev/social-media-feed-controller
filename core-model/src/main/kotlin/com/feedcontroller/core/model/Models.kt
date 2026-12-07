@@ -1,16 +1,33 @@
 package com.feedcontroller.core.model
 
 /**
- * Supported content preference categories for MVP filtering.
+ * Comprehensive 17-category taxonomy split into Productive/Interest topics
+ * and Entertainment/Distraction topics.
  */
-enum class ContentCategory(val displayName: String) {
-    TECHNOLOGY("Technology"),
-    EDUCATION("Education"),
-    PROGRAMMING("Programming"),
-    PODCASTS("Podcasts"),
-    SCIENCE("Science"),
-    BUSINESS("Business"),
-    ENTERTAINMENT("Entertainment"),
+enum class ContentCategory(
+    val displayName: String,
+    val isDistractionDefault: Boolean = false,
+) {
+    // Productive / Interest Topics
+    TECHNOLOGY("Technology & AI"),
+    PROGRAMMING("Programming & Dev"),
+    EDUCATION("Education & Learning"),
+    SCIENCE("Science & Space"),
+    BUSINESS("Business & Finance"),
+    PODCASTS("Podcasts & Interviews"),
+    SELF_IMPROVEMENT("Self-Improvement"),
+    HEALTH_FITNESS("Health & Fitness"),
+    RELIGION_SPIRITUALITY("Religion & Spirituality"),
+    HISTORY_NEWS("History & News"),
+    DESIGN_CREATIVITY("Design & Creativity"),
+    SPORTS("Sports"),
+
+    // Entertainment / Distraction Topics (unselected by default -> skipped when clearly detected)
+    MEMES_COMEDY("Memes, Pranks & Comedy", isDistractionDefault = true),
+    DANCE_TRENDS("Dance & Lip-Sync", isDistractionDefault = true),
+    GOSSIP_DRAMA("Celebrity & Drama", isDistractionDefault = true),
+    MOVIES_GAMING("Movies, Anime & Gaming", isDistractionDefault = true),
+    FASHION_LIFESTYLE("Fashion & Lifestyle", isDistractionDefault = true),
 }
 
 /**
@@ -125,11 +142,14 @@ data class UserFilterPreferences(
     val isFilteringEnabled: Boolean = true,
     val overlayEnabled: Boolean = true,
     val actionMode: FilterActionMode = FilterActionMode.FOCUS_CURTAIN,
+    val maxConsecutiveAutoSkips: Int = 5, // 0 = Unlimited (never auto-pause)
     val selectedCategories: Set<ContentCategory> = setOf(
         ContentCategory.TECHNOLOGY,
         ContentCategory.EDUCATION,
         ContentCategory.PROGRAMMING,
         ContentCategory.SCIENCE,
+        ContentCategory.SELF_IMPROVEMENT,
+        ContentCategory.BUSINESS,
     ),
     val strictness: FilterStrictness = FilterStrictness.BALANCED,
     val allowlistedCreators: Set<String> = emptySet(),

@@ -17,8 +17,8 @@ class AutoSkipGuard(
     private var lastSkipTimeMs: Long = -cooldownMs
     private var consecutiveSkips: Int = 0
 
-    fun evaluate(nowElapsedMs: Long): SkipGateResult {
-        if (consecutiveSkips >= maxConsecutiveSkips) {
+    fun evaluate(nowElapsedMs: Long, maxSkipsOverride: Int = maxConsecutiveSkips): SkipGateResult {
+        if (maxSkipsOverride > 0 && consecutiveSkips >= maxSkipsOverride) {
             return SkipGateResult.CIRCUIT_BREAKER_TRIPPED
         }
         if (nowElapsedMs - lastSkipTimeMs < cooldownMs) {

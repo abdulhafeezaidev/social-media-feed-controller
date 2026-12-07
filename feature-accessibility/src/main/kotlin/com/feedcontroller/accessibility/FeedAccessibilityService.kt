@@ -147,7 +147,7 @@ class FeedAccessibilityService : AccessibilityService() {
             overlayController?.hide()
         } else if (decision.type == FilterDecisionType.NUDGE_OFF_TOPIC) {
             if (prefs.actionMode == FilterActionMode.AUTO_SKIP_CURTAIN) {
-                when (autoSkipGuard.evaluate(nowElapsed)) {
+                when (autoSkipGuard.evaluate(nowElapsed, maxSkipsOverride = prefs.maxConsecutiveAutoSkips)) {
                     AutoSkipGuard.SkipGateResult.ALLOW_SKIP -> {
                         if (fingerprint != null) lastReelFingerprint = fingerprint
                         autoSkipGuard.recordAutoSkip(nowElapsed)

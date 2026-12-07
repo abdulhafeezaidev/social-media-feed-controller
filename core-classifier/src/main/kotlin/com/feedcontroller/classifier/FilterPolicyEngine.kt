@@ -10,6 +10,11 @@ import com.feedcontroller.core.model.UserFilterPreferences
 /**
  * Combines Creator Memory, custom user keywords, LocalTopicClassifier output,
  * and FilterStrictness into an explainable FilterDecision.
+ *
+ * v0.4.0 High-Precision Improvements:
+ * - Benefit-of-the-doubt: if a video scores strongly in a preferred category alongside
+ *   an unselected category (e.g. a funny programming video), allow it in Lenient/Balanced modes.
+ * - Includes matchedSignals in every decision reason for full transparency.
  */
 class FilterPolicyEngine(
     private val classifier: LocalTopicClassifier = LocalTopicClassifier(),
@@ -38,7 +43,7 @@ class FilterPolicyEngine(
 
         val normalizedCreator = normalizeHandle(metadata.creatorHandle)
 
-        // 1. Creator Memory takes highest precedence (solves short/empty caption Reels)
+        // 1. Creator Memory takes highest precedence (solves short/empty caption videos)
         if (normalizedCreator != null) {
             if (preferences.allowlistedCreators.any { normalizeHandle(it) == normalizedCreator }) {
                 return FilterDecision(
@@ -96,8 +101,13 @@ class FilterPolicyEngine(
         // 3. Topic classification
         val classification = classifier.classify(metadata)
         val topCategory = classification.topCategory
+        val signalsSuffix = classification.matchedSignals
+            .take(3)
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(", ")
+            ?.let { " · $it" }
+            .orEmpty()
 
-        // If user selected no categories at all, allow everything rather than nudging every Reel
         if (preferences.selectedCategories.isEmpty()) {
             return FilterDecision(
                 type = FilterDecisionType.ALLOW,
@@ -107,7 +117,7 @@ class FilterPolicyEngine(
             )
         }
 
-        // Preferred category matched?
+        // Direct preferred category match
         if (topCategory != null && topCategory in preferences.selectedCategories) {
             val minMatchConfidence = when (preferences.strictness) {
                 FilterStrictness.STRICT -> STRICT_MATCH_THRESHOLD
@@ -118,27 +128,44 @@ class FilterPolicyEngine(
                 return FilterDecision(
                     type = FilterDecisionType.ALLOW,
                     classification = classification,
-                    reason = "Matches ${topCategory.displayName} (${(classification.confidence * 100).toInt()}%)",
+                    reason = "Matches ${topCategory.displayName} (${(classification.confidence * 100).toInt()}%)$signalsSuffix",
                     creatorHandle = normalizedCreator,
                 )
             }
         }
 
-        // Off-topic or unknown caption handling per strictness mode
+        // Benefit-of-the-doubt in Lenient/Balanced: if a preferred category also scored strongly
+        // (e.g., an entertaining programming reel), allow it rather than false-skipping.
+        if (preferences.strictness != FilterStrictness.STRICT && topCategory != null) {
+            val topScore = classification.categoryScores[topCategory] ?: 0.0
+            val bestPreferred = classification.categoryScores
+                .filterKeys { it in preferences.selectedCategories }
+                .maxByOrNull { it.value }
+            if (bestPreferred != null && topScore > 0.0 && bestPreferred.value >= topScore * 0.45) {
+                return FilterDecision(
+                    type = FilterDecisionType.ALLOW,
+                    classification = classification,
+                    reason = "Contains ${bestPreferred.key.displayName}$signalsSuffix",
+                    creatorHandle = normalizedCreator,
+                )
+            }
+        }
+
+        // Off-topic or unclear caption handling per strictness mode
         return when (preferences.strictness) {
             FilterStrictness.LENIENT -> {
                 if (topCategory != null && classification.confidence >= LENIENT_OFF_TOPIC_THRESHOLD) {
                     FilterDecision(
                         type = FilterDecisionType.NUDGE_OFF_TOPIC,
                         classification = classification,
-                        reason = "Off-topic: ${topCategory.displayName} (${(classification.confidence * 100).toInt()}%)",
+                        reason = "Off-topic: ${topCategory.displayName} (${(classification.confidence * 100).toInt()}%)$signalsSuffix",
                         creatorHandle = normalizedCreator,
                     )
                 } else {
                     FilterDecision(
                         type = FilterDecisionType.ALLOW,
                         classification = classification,
-                        reason = "Allowed (Lenient mode: insufficient off-topic signal)",
+                        reason = "Allowed (Lenient: no clear distraction signal)",
                         creatorHandle = normalizedCreator,
                     )
                 }
@@ -149,14 +176,14 @@ class FilterPolicyEngine(
                     FilterDecision(
                         type = FilterDecisionType.NUDGE_OFF_TOPIC,
                         classification = classification,
-                        reason = "Off-topic: ${topCategory.displayName} (${(classification.confidence * 100).toInt()}%)",
+                        reason = "Off-topic: ${topCategory.displayName} (${(classification.confidence * 100).toInt()}%)$signalsSuffix",
                         creatorHandle = normalizedCreator,
                     )
                 } else {
                     FilterDecision(
                         type = FilterDecisionType.ALLOW,
                         classification = classification,
-                        reason = "Allowed (Balanced mode: caption unclear or short)",
+                        reason = "Allowed (Balanced: unclear/short caption)",
                         creatorHandle = normalizedCreator,
                     )
                 }
@@ -167,7 +194,7 @@ class FilterPolicyEngine(
                 FilterDecision(
                     type = FilterDecisionType.NUDGE_OFF_TOPIC,
                     classification = classification,
-                    reason = "Strict mode: $label is outside preferred topics",
+                    reason = "Strict mode: $label$signalsSuffix",
                     creatorHandle = normalizedCreator,
                 )
             }
@@ -180,8 +207,8 @@ class FilterPolicyEngine(
     }
 
     companion object {
-        private const val LENIENT_OFF_TOPIC_THRESHOLD = 0.55
-        private const val BALANCED_OFF_TOPIC_THRESHOLD = 0.35
+        private const val LENIENT_OFF_TOPIC_THRESHOLD = 0.60
+        private const val BALANCED_OFF_TOPIC_THRESHOLD = 0.45
         private const val STRICT_MATCH_THRESHOLD = 0.30
     }
 }

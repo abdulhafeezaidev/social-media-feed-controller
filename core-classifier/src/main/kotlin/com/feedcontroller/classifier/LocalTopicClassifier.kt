@@ -18,11 +18,11 @@ class LocalTopicClassifier(
         val rawCaption = metadata.captionText.orEmpty()
         val rawAudio = metadata.audioLabel.orEmpty()
         val normalizedText = normalize("$rawCaption $rawAudio")
-        val tokens = tokenize(normalizedText)
+        val tokens = tokenize(normalizedText) - CategoryLexicon.STOP_WORDS
         val bigrams = buildBigrams(tokens)
         val hashtagTerms = metadata.hashtags
             .map { it.removePrefix("#").lowercase().trim() }
-            .filter { it.isNotEmpty() }
+            .filter { it.isNotEmpty() && it !in CategoryLexicon.STOP_WORDS }
             .toSet()
 
         if (tokens.isEmpty() && hashtagTerms.isEmpty()) {

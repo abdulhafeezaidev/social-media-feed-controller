@@ -65,7 +65,42 @@ class FilterPolicyEngineTest {
         )
 
         assertEquals(FilterDecisionType.NUDGE_OFF_TOPIC, decision.type)
-        assertEquals(ContentCategory.ENTERTAINMENT, decision.classification?.topCategory)
+        assertEquals(ContentCategory.MEMES_COMEDY, decision.classification?.topCategory)
+    }
+
+    @Test
+    fun `generic viral hashtags and POV never cause false skips in balanced mode`() {
+        val prefs = UserFilterPreferences(
+            selectedCategories = setOf(ContentCategory.TECHNOLOGY, ContentCategory.PROGRAMMING),
+            strictness = FilterStrictness.BALANCED,
+        )
+        val decision = engine.evaluate(
+            reel(
+                caption = "POV: Wait for it! Something interesting happens",
+                hashtags = listOf("#viral", "#trending", "#fyp", "#shorts", "#reels"),
+            ),
+            prefs,
+        )
+
+        assertEquals(FilterDecisionType.ALLOW, decision.type)
+        assertEquals(null, decision.classification?.topCategory)
+    }
+
+    @Test
+    fun `funny programming video gets benefit of the doubt when programming is selected`() {
+        val prefs = UserFilterPreferences(
+            selectedCategories = setOf(ContentCategory.PROGRAMMING),
+            strictness = FilterStrictness.BALANCED,
+        )
+        val decision = engine.evaluate(
+            reel(
+                caption = "Funny debugging meme when Kotlin code compiles on first try",
+                hashtags = listOf("#meme", "#kotlin"),
+            ),
+            prefs,
+        )
+
+        assertEquals(FilterDecisionType.ALLOW, decision.type)
     }
 
     @Test

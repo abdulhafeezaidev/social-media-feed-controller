@@ -315,13 +315,50 @@ private fun FilterTab(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        // 4. Preferred Categories
-        Text("Preferred Topics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (preferences.actionMode == FilterActionMode.AUTO_SKIP_CURTAIN) {
+            Text(
+                text = "Auto-Skip Safety Pause Limit",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5 to "5 skips", 10 to "10 skips", 0 to "Never").forEach { (limit, label) ->
+                    FilterChip(
+                        selected = preferences.maxConsecutiveAutoSkips == limit,
+                        onClick = { PreferencesRepository.setMaxConsecutiveAutoSkips(limit) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+
+        // 4. Productive / Interest Categories (Topics to Keep)
+        Text("Topics You Want to See", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ContentCategory.entries.forEach { category ->
+            ContentCategory.entries.filter { !it.isDistractionDefault }.forEach { category ->
+                val selected = category in preferences.selectedCategories
+                FilterChip(
+                    selected = selected,
+                    onClick = { PreferencesRepository.toggleCategory(category) },
+                    label = { Text(category.displayName) },
+                )
+            }
+        }
+
+        // 5. Entertainment / Distractions (Unselected = Skip when clearly detected)
+        Text(
+            text = "Distractions (Unselected = Auto-Skip/Shield)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ContentCategory.entries.filter { it.isDistractionDefault }.forEach { category ->
                 val selected = category in preferences.selectedCategories
                 FilterChip(
                     selected = selected,

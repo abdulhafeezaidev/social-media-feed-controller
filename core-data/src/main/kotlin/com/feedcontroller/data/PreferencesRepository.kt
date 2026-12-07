@@ -21,6 +21,7 @@ object PreferencesRepository {
     private const val KEY_FILTERING_ENABLED = "filtering_enabled"
     private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
     private const val KEY_ACTION_MODE = "action_mode"
+    private const val KEY_MAX_AUTO_SKIPS = "max_auto_skips"
     private const val KEY_CATEGORIES = "selected_categories"
     private const val KEY_STRICTNESS = "strictness"
     private const val KEY_ALLOW_CREATORS = "allow_creators"
@@ -56,6 +57,8 @@ object PreferencesRepository {
     fun setOverlayEnabled(enabled: Boolean) = updatePrefs { it.copy(overlayEnabled = enabled) }
 
     fun setActionMode(mode: FilterActionMode) = updatePrefs { it.copy(actionMode = mode) }
+
+    fun setMaxConsecutiveAutoSkips(limit: Int) = updatePrefs { it.copy(maxConsecutiveAutoSkips = limit) }
 
     fun toggleCategory(category: ContentCategory) = updatePrefs { current ->
         val next = current.selectedCategories.toMutableSet()
@@ -176,6 +179,7 @@ object PreferencesRepository {
             isFilteringEnabled = sp.getBoolean(KEY_FILTERING_ENABLED, default.isFilteringEnabled),
             overlayEnabled = sp.getBoolean(KEY_OVERLAY_ENABLED, default.overlayEnabled),
             actionMode = actionMode,
+            maxConsecutiveAutoSkips = sp.getInt(KEY_MAX_AUTO_SKIPS, default.maxConsecutiveAutoSkips),
             selectedCategories = storedCategories,
             strictness = strictness,
             allowlistedCreators = sp.getStringSet(KEY_ALLOW_CREATORS, emptySet()).orEmpty().toSet(),
@@ -191,6 +195,7 @@ object PreferencesRepository {
             .putBoolean(KEY_FILTERING_ENABLED, value.isFilteringEnabled)
             .putBoolean(KEY_OVERLAY_ENABLED, value.overlayEnabled)
             .putString(KEY_ACTION_MODE, value.actionMode.name)
+            .putInt(KEY_MAX_AUTO_SKIPS, value.maxConsecutiveAutoSkips)
             .putStringSet(KEY_CATEGORIES, value.selectedCategories.map { it.name }.toSet())
             .putString(KEY_STRICTNESS, value.strictness.name)
             .putStringSet(KEY_ALLOW_CREATORS, value.allowlistedCreators)

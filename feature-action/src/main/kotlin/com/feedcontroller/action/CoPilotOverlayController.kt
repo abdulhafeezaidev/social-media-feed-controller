@@ -59,7 +59,7 @@ class CoPilotOverlayController(
             when {
                 isCircuitBreakerTripped -> showCurtainInternal(
                     title = "Auto-Skip Paused (Safety Limit)",
-                    subtitle = "5 off-topic videos skipped in a row.\n${decision.reason}",
+                    subtitle = "Consecutive off-topic skip limit reached.\nTap Resume or adjust limit in Filter tab.\n${decision.reason}",
                     decision = decision,
                     isAutoSkipping = false,
                     isCircuitBreaker = true,
