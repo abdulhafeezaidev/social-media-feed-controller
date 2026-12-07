@@ -49,7 +49,7 @@ D:\social-media-feed-controller\
 
 ## 4. Current Status & Handoff Log
 
-- **Current Phase:** MVP Complete (v0.2.0-mvp) — Ready for Real-Device Testing (`T002` Experiment D)
+- **Current Phase:** `v0.3.0` Deployed on Galaxy A52s — Multi-Platform (Instagram Reels, Facebook Reels, YouTube Shorts) + Focus Curtain + Safe Auto-Skip + Algorithm Alignment Meter + Quick Settings Tile.
 - **Completed:**
   - `T000`: Technical Discovery Report & Product Direction Approval (Option 2: Mindful Feed Co-Pilot)
   - `T001`: Project Scaffold & Read-Only Instagram Reels Accessibility Inspector

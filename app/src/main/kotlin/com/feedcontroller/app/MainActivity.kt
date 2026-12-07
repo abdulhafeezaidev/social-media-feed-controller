@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -38,6 +40,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.feedcontroller.accessibility.DiagnosticRepository
 import com.feedcontroller.core.model.ContentCategory
 import com.feedcontroller.core.model.DiagnosticSnapshot
+import com.feedcontroller.core.model.FilterActionMode
 import com.feedcontroller.core.model.FilterStrictness
 import com.feedcontroller.core.model.SessionStats
 import com.feedcontroller.core.model.UserFilterPreferences
@@ -68,7 +73,8 @@ class MainActivity : ComponentActivity() {
         PreferencesRepository.init(applicationContext)
 
         setContent {
-            MaterialTheme {
+            val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+            MaterialTheme(colorScheme = colors) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     FeedControllerApp(
                         onOpenAccessibilitySettings = {
@@ -260,31 +266,56 @@ private fun FilterTab(
             }
         }
 
-        // 2. Local Aggregate Stats Card
+        // 2. Algorithm Alignment Meter Card
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Local Feed Stats (On-Device)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Algorithm Alignment · ${stats.alignmentPercent}%",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
                     TextButton(onClick = { PreferencesRepository.resetStats() }) {
                         Text("Reset")
                     }
                 }
+                LinearProgressIndicator(
+                    progress = { (stats.alignmentPercent / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     MetricItem("Analyzed", stats.totalReelsAnalyzed.toString())
-                    MetricItem("Allowed", stats.totalAllowed.toString())
-                    MetricItem("Nudged", stats.totalNudged.toString())
+                    MetricItem("Aligned", stats.totalAllowed.toString())
+                    MetricItem("Shielded", stats.totalNudged.toString())
                 }
             }
         }
 
-        // 3. Preferred Categories
+        // 3. Off-Topic Action Mode (Banner / Curtain / Auto-Skip)
+        Text("Off-Topic Action Mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterActionMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = preferences.actionMode == mode,
+                    onClick = { PreferencesRepository.setActionMode(mode) },
+                    label = { Text(mode.displayName) },
+                )
+            }
+        }
+        Text(
+            text = preferences.actionMode.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // 4. Preferred Categories
         Text("Preferred Topics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),

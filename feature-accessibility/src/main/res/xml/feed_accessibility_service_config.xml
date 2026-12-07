@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Mindful Feed Co-Pilot AccessibilityService configuration.
+  Mindful Feed Co-Pilot AccessibilityService configuration (v0.3.0).
   - Scoped strictly to Instagram, Facebook/Lite, and YouTube apps (never browsers)
   - isAccessibilityTool="false" (honest Play Policy declaration)
   - Does NOT listen to typeViewTextChanged (zero keystroke monitoring)
-  - Does NOT request canPerformGestures (zero automated scrolling)
+  - canPerformGestures="true" enables user-triggered 1-tap Skip and opt-in Auto-Skip
+    with cooldown & 5-skip circuit breaker guardrails
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagReportViewIds"
+    android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_description"
     android:isAccessibilityTool="false"

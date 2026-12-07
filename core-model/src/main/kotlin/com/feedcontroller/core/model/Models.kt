@@ -17,9 +17,21 @@ enum class ContentCategory(val displayName: String) {
  * Controls how aggressively the FilterPolicyEngine nudges on uncertain or off-topic Reels.
  */
 enum class FilterStrictness(val displayName: String, val description: String) {
-    LENIENT("Lenient", "Allows short/unknown captions; nudges only clear off-topic Reels."),
-    BALANCED("Balanced", "Allows unknown captions; nudges likely off-topic Reels."),
+    LENIENT("Lenient", "Allows short/unknown captions; acts only on clear off-topic videos."),
+    BALANCED("Balanced", "Allows unknown captions; acts on likely off-topic videos."),
     STRICT("Strict", "Requires a positive match in your preferred topics or trusted creators."),
+}
+
+/**
+ * Action taken when an off-topic video is detected.
+ */
+enum class FilterActionMode(val displayName: String, val description: String) {
+    BANNER_ONLY("Banner", "Subtle top nudge pill; video stays visible."),
+    FOCUS_CURTAIN("Curtain", "Covers off-topic video so you don't see it; 1-tap Skip or Watch."),
+    AUTO_SKIP_CURTAIN(
+        "Auto-Skip",
+        "Shields off-topic video and swipes past it (<1s) to train your feed algorithm. Auto-pauses after 5 skips in a row.",
+    ),
 }
 
 /**
@@ -112,6 +124,7 @@ data class FilterDecision(
 data class UserFilterPreferences(
     val isFilteringEnabled: Boolean = true,
     val overlayEnabled: Boolean = true,
+    val actionMode: FilterActionMode = FilterActionMode.FOCUS_CURTAIN,
     val selectedCategories: Set<ContentCategory> = setOf(
         ContentCategory.TECHNOLOGY,
         ContentCategory.EDUCATION,
@@ -132,7 +145,10 @@ data class SessionStats(
     val totalReelsAnalyzed: Long = 0L,
     val totalAllowed: Long = 0L,
     val totalNudged: Long = 0L,
-)
+) {
+    val alignmentPercent: Int
+        get() = if (totalReelsAnalyzed == 0L) 0 else ((totalAllowed * 100L) / totalReelsAnalyzed).toInt()
+}
 
 /**
  * Anonymized diagnostic summary used in Experiment D & the Inspector tab

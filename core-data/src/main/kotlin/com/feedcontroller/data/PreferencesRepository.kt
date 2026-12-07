@@ -3,6 +3,7 @@ package com.feedcontroller.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.feedcontroller.core.model.ContentCategory
+import com.feedcontroller.core.model.FilterActionMode
 import com.feedcontroller.core.model.FilterStrictness
 import com.feedcontroller.core.model.SessionStats
 import com.feedcontroller.core.model.UserFilterPreferences
@@ -19,6 +20,7 @@ object PreferencesRepository {
     private const val PREFS_NAME = "feed_controller_prefs"
     private const val KEY_FILTERING_ENABLED = "filtering_enabled"
     private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
+    private const val KEY_ACTION_MODE = "action_mode"
     private const val KEY_CATEGORIES = "selected_categories"
     private const val KEY_STRICTNESS = "strictness"
     private const val KEY_ALLOW_CREATORS = "allow_creators"
@@ -52,6 +54,8 @@ object PreferencesRepository {
     fun setFilteringEnabled(enabled: Boolean) = updatePrefs { it.copy(isFilteringEnabled = enabled) }
 
     fun setOverlayEnabled(enabled: Boolean) = updatePrefs { it.copy(overlayEnabled = enabled) }
+
+    fun setActionMode(mode: FilterActionMode) = updatePrefs { it.copy(actionMode = mode) }
 
     fun toggleCategory(category: ContentCategory) = updatePrefs { current ->
         val next = current.selectedCategories.toMutableSet()
@@ -164,9 +168,14 @@ object PreferencesRepository {
         val strictness = FilterStrictness.entries.firstOrNull { it.name == strictnessName }
             ?: default.strictness
 
+        val actionModeName = sp.getString(KEY_ACTION_MODE, default.actionMode.name)
+        val actionMode = FilterActionMode.entries.firstOrNull { it.name == actionModeName }
+            ?: default.actionMode
+
         return UserFilterPreferences(
             isFilteringEnabled = sp.getBoolean(KEY_FILTERING_ENABLED, default.isFilteringEnabled),
             overlayEnabled = sp.getBoolean(KEY_OVERLAY_ENABLED, default.overlayEnabled),
+            actionMode = actionMode,
             selectedCategories = storedCategories,
             strictness = strictness,
             allowlistedCreators = sp.getStringSet(KEY_ALLOW_CREATORS, emptySet()).orEmpty().toSet(),
@@ -181,6 +190,7 @@ object PreferencesRepository {
         sp.edit()
             .putBoolean(KEY_FILTERING_ENABLED, value.isFilteringEnabled)
             .putBoolean(KEY_OVERLAY_ENABLED, value.overlayEnabled)
+            .putString(KEY_ACTION_MODE, value.actionMode.name)
             .putStringSet(KEY_CATEGORIES, value.selectedCategories.map { it.name }.toSet())
             .putString(KEY_STRICTNESS, value.strictness.name)
             .putStringSet(KEY_ALLOW_CREATORS, value.allowlistedCreators)

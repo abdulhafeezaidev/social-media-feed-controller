@@ -24,7 +24,7 @@
 
 ## Phase 3: Action Layer (Requires Gate G2 Approval)
 - [x] **`T006`** Build `:feature-action` Overlay Co-Pilot (non-intrusive floating banner with 1-tap Trust Creator / Dismiss / Pause)
-- [ ] **`T007`** (Optional / Sideload Flavor Only) Gated `GestureSkipExecutor` with cooldown, consecutive-skip circuit breaker, and touch cancellation (strictly gated behind on-device Experiment D results & explicit approval)
+- [x] **`T007`** Focus Curtain + Gated `AutoSkipGuard` & Human-Like Swipe-Up + Algorithm Alignment Meter + Quick Settings Tile (`v0.3.0`)
 
 ## Phase 4: Hardening & Release Readiness (Gate G3)
 - [ ] **`T008`** Battery/CPU profiling, edge-case hardening, privacy manifest audit, and signed release build setup

@@ -1,31 +1,39 @@
 package com.feedcontroller.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.feedcontroller.action.AutoSkipGuard
 import com.feedcontroller.action.CoPilotOverlayController
 import com.feedcontroller.classifier.FilterPolicyEngine
+import com.feedcontroller.core.model.FilterActionMode
 import com.feedcontroller.core.model.FilterDecisionType
 import com.feedcontroller.core.model.ScreenContext
 import com.feedcontroller.data.PreferencesRepository
+import kotlin.random.Random
 
 /**
- * Mindful Feed Co-Pilot AccessibilityService (Option 2 MVP).
+ * Mindful Feed Co-Pilot AccessibilityService (v0.3.0).
  *
  * Privacy & Safety Laws enforced by design:
- * - Scoped exclusively to com.instagram.android
- * - Zero gesture injection, zero clicking, zero automated scrolling
- * - Ignores TYPE_VIEW_TEXT_CHANGED (no keystroke monitoring)
- * - Drops EditText/password nodes and strips text on Direct Messages & Comments
- * - Debounced (350ms), depth-capped (18), and content-fingerprinted to avoid battery drain
+ * - Scoped strictly to Instagram, Facebook/Lite, and YouTube (never browsers)
+ * - Ignores TYPE_VIEW_TEXT_CHANGED (zero keystroke monitoring)
+ * - Drops EditText/password nodes and strips text on DMs, Messenger & Comments
+ * - Auto-Skip protected by AutoSkipGuard (1.5s cooldown + 5-skip circuit breaker)
  */
 class FeedAccessibilityService : AccessibilityService() {
 
     private val extractorRegistry = PlatformExtractorRegistry()
     private val policyEngine = FilterPolicyEngine()
-    private var overlayController: CoPilotOverlayController? = null
+    private val autoSkipGuard = AutoSkipGuard()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
+    private var overlayController: CoPilotOverlayController? = null
     private var lastProcessedElapsedMs: Long = 0L
     private var lastReelFingerprint: String? = null
 
@@ -34,8 +42,13 @@ class FeedAccessibilityService : AccessibilityService() {
         PreferencesRepository.init(applicationContext)
         overlayController = CoPilotOverlayController(
             context = applicationContext,
-            onTrustCreator = { creator -> PreferencesRepository.trustCreator(creator) },
+            onRequestSkip = { performHumanSwipeUp() },
+            onTrustCreator = { creator ->
+                autoSkipGuard.recordAllowedVideo()
+                PreferencesRepository.trustCreator(creator)
+            },
             onPauseFiltering = { PreferencesRepository.setFilteringEnabled(false) },
+            onResumeAutoSkip = { autoSkipGuard.resetCircuitBreaker() },
         )
         DiagnosticRepository.setServiceConnected(true)
     }
@@ -65,11 +78,11 @@ class FeedAccessibilityService : AccessibilityService() {
         )
         val metadata = extraction.metadata
 
-        // If user left Reels (e.g. DMs, Comments, Profile), hide overlay immediately
+        // If user left Reels/Shorts (e.g. DMs, Comments, Profile), hide overlay immediately
         if (metadata.screenContext != ScreenContext.REELS_FEED) {
             overlayController?.hide()
-            if (lastReelFingerprint != metadata.screenContext.name) {
-                lastReelFingerprint = metadata.screenContext.name
+            if (lastReelFingerprint != "${metadata.platform}|${metadata.screenContext}") {
+                lastReelFingerprint = "${metadata.platform}|${metadata.screenContext}"
                 DiagnosticRepository.record(
                     extraction.toDiagnosticSnapshot(DiagnosticRepository.nextSnapshotId())
                         .copy(decisionSummary = "Ignored (${metadata.screenContext})"),
@@ -78,7 +91,7 @@ class FeedAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Deduplicate repeated UI events on the exact same Reel
+        // Deduplicate repeated UI events on the exact same video
         val fingerprint = metadata.contentFingerprint()
         if (fingerprint == lastReelFingerprint) return
         lastReelFingerprint = fingerprint
@@ -86,18 +99,83 @@ class FeedAccessibilityService : AccessibilityService() {
         val prefs = PreferencesRepository.preferences.value
         val decision = policyEngine.evaluate(metadata, prefs)
 
-        if (decision.type != FilterDecisionType.IGNORE_NON_REEL) {
-            PreferencesRepository.recordOutcome(
-                wasNudged = decision.type == FilterDecisionType.NUDGE_OFF_TOPIC,
-            )
-        }
+        if (decision.type == FilterDecisionType.ALLOW) {
+            autoSkipGuard.recordAllowedVideo()
+            PreferencesRepository.recordOutcome(wasNudged = false)
+            overlayController?.hide()
+        } else if (decision.type == FilterDecisionType.NUDGE_OFF_TOPIC) {
+            PreferencesRepository.recordOutcome(wasNudged = true)
 
-        overlayController?.render(decision, overlayEnabled = prefs.overlayEnabled)
+            if (prefs.actionMode == FilterActionMode.AUTO_SKIP_CURTAIN) {
+                when (autoSkipGuard.evaluate(nowElapsed)) {
+                    AutoSkipGuard.SkipGateResult.ALLOW_SKIP -> {
+                        autoSkipGuard.recordAutoSkip(nowElapsed)
+                        overlayController?.render(
+                            decision = decision,
+                            overlayEnabled = prefs.overlayEnabled,
+                            actionMode = prefs.actionMode,
+                            isAutoSkipping = true,
+                        )
+                        // Brief delay so the shield covers the video before the swipe executes
+                        mainHandler.postDelayed({ performHumanSwipeUp() }, 120L)
+                    }
+                    AutoSkipGuard.SkipGateResult.CIRCUIT_BREAKER_TRIPPED -> {
+                        overlayController?.render(
+                            decision = decision,
+                            overlayEnabled = prefs.overlayEnabled,
+                            actionMode = prefs.actionMode,
+                            isCircuitBreakerTripped = true,
+                        )
+                    }
+                    AutoSkipGuard.SkipGateResult.COOLDOWN_ACTIVE -> {
+                        overlayController?.render(
+                            decision = decision,
+                            overlayEnabled = prefs.overlayEnabled,
+                            actionMode = FilterActionMode.FOCUS_CURTAIN,
+                        )
+                    }
+                }
+            } else {
+                overlayController?.render(
+                    decision = decision,
+                    overlayEnabled = prefs.overlayEnabled,
+                    actionMode = prefs.actionMode,
+                )
+            }
+        }
 
         DiagnosticRepository.record(
             extraction.toDiagnosticSnapshot(DiagnosticRepository.nextSnapshotId())
                 .copy(decisionSummary = "${decision.type}: ${decision.reason}"),
         )
+    }
+
+    /**
+     * Dispatches a smooth, human-like vertical swipe-up gesture to advance to the next Reel/Short.
+     */
+    private fun performHumanSwipeUp() {
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels.toFloat()
+        val height = metrics.heightPixels.toFloat()
+        if (width <= 0f || height <= 0f) return
+
+        val jitterX = Random.nextFloat() * 0.08f - 0.04f
+        val startX = width * (0.50f + jitterX)
+        val endX = width * (0.50f + jitterX * 0.5f)
+        val startY = height * 0.78f
+        val endY = height * 0.22f
+        val durationMs = Random.nextLong(260L, 340L)
+
+        val swipePath = Path().apply {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
+
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(swipePath, 0L, durationMs))
+            .build()
+
+        dispatchGesture(gesture, null, null)
     }
 
     override fun onInterrupt() {

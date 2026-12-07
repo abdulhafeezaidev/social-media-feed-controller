@@ -12,8 +12,8 @@ android {
         applicationId = "com.feedcontroller.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.2.0-mvp"
+        versionCode = 2
+        versionName = "0.3.0"
     }
 
     buildTypes {
