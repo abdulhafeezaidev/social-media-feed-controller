@@ -14,8 +14,10 @@ class AutoSkipGuardTest {
 
         // Within cooldown window
         assertEquals(AutoSkipGuard.SkipGateResult.COOLDOWN_ACTIVE, guard.evaluate(nowElapsedMs = 800L))
+        assertEquals(700L, guard.remainingCooldownMs(nowElapsedMs = 800L))
 
         // After cooldown
+        assertEquals(0L, guard.remainingCooldownMs(nowElapsedMs = 1_600L))
         assertEquals(AutoSkipGuard.SkipGateResult.ALLOW_SKIP, guard.evaluate(nowElapsedMs = 1_600L))
         guard.recordAutoSkip(1_600L)
 

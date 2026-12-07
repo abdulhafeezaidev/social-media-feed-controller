@@ -18,13 +18,13 @@ import com.feedcontroller.data.PreferencesRepository
 import kotlin.random.Random
 
 /**
- * Mindful Feed Co-Pilot AccessibilityService (v0.3.0).
+ * Mindful Feed Co-Pilot AccessibilityService (v0.3.1).
  *
- * Privacy & Safety Laws enforced by design:
- * - Scoped strictly to Instagram, Facebook/Lite, and YouTube (never browsers)
- * - Ignores TYPE_VIEW_TEXT_CHANGED (zero keystroke monitoring)
- * - Drops EditText/password nodes and strips text on DMs, Messenger & Comments
- * - Auto-Skip protected by AutoSkipGuard (1.5s cooldown + 5-skip circuit breaker)
+ * Key reliability fixes:
+ * - Ignores self-package events (com.feedcontroller.app) so showing our own overlay never self-hides
+ * - Clears lastReelFingerprint after swipe completes and schedules a settled post-swipe re-inspection
+ * - Never permanently drops a Reel during cooldown (reschedules evaluation once cooldown expires)
+ * - Only deduplicates Reels that actually have usable extracted text
  */
 class FeedAccessibilityService : AccessibilityService() {
 
@@ -36,6 +36,9 @@ class FeedAccessibilityService : AccessibilityService() {
     private var overlayController: CoPilotOverlayController? = null
     private var lastProcessedElapsedMs: Long = 0L
     private var lastReelFingerprint: String? = null
+    private var activeTargetPackage: String? = null
+    private var isSwipeInProgress: Boolean = false
+    private var pendingRecheckRunnable: Runnable? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -48,25 +51,60 @@ class FeedAccessibilityService : AccessibilityService() {
                 PreferencesRepository.trustCreator(creator)
             },
             onPauseFiltering = { PreferencesRepository.setFilteringEnabled(false) },
-            onResumeAutoSkip = { autoSkipGuard.resetCircuitBreaker() },
+            onResumeAutoSkip = {
+                autoSkipGuard.resetCircuitBreaker()
+                lastReelFingerprint = null
+            },
         )
         DiagnosticRepository.setServiceConnected(true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val extractor = extractorRegistry.forPackage(event.packageName?.toString())
+        val pkg = event.packageName?.toString() ?: return
+
+        // CRITICAL: Never hide our own overlay when Android fires window events for our own package!
+        if (pkg == applicationContext.packageName || pkg == SYSTEM_UI_PACKAGE) return
+
+        val extractor = extractorRegistry.forPackage(pkg)
         if (extractor == null) {
+            activeTargetPackage = null
+            lastReelFingerprint = null
+            cancelPendingRecheck()
             overlayController?.hide()
             return
         }
+
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
+        if (isSwipeInProgress) return
+
+        activeTargetPackage = pkg
+
+        // When user scrolls manually, schedule a settled check so the new video is always inspected
+        // even if the final frame doesn't emit another content-changed event.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            scheduleSettledRecheck(pkg, delayMs = 650L)
+        }
 
         val nowElapsed = SystemClock.elapsedRealtime()
         if (nowElapsed - lastProcessedElapsedMs < DEBOUNCE_INTERVAL_MS) return
         lastProcessedElapsedMs = nowElapsed
 
+        inspectActiveWindow(pkg, extractor, forceReevaluate = false)
+    }
+
+    private fun inspectActiveWindow(
+        pkg: String,
+        extractor: FeedPlatformExtractor,
+        forceReevaluate: Boolean,
+    ) {
+        if (isSwipeInProgress) return
+
         val root = rootInActiveWindow ?: return
+        // Confirm the active window still belongs to the target social app (not our own overlay)
+        val rootPkg = root.packageName?.toString()
+        if (rootPkg != null && rootPkg != pkg) return
+
         val startNs = SystemClock.elapsedRealtimeNanos()
         val snapshotTree = captureSnapshot(root, depth = 0)
         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000L
@@ -81,8 +119,9 @@ class FeedAccessibilityService : AccessibilityService() {
         // If user left Reels/Shorts (e.g. DMs, Comments, Profile), hide overlay immediately
         if (metadata.screenContext != ScreenContext.REELS_FEED) {
             overlayController?.hide()
-            if (lastReelFingerprint != "${metadata.platform}|${metadata.screenContext}") {
-                lastReelFingerprint = "${metadata.platform}|${metadata.screenContext}"
+            val nonReelKey = "${metadata.platform}|${metadata.screenContext}"
+            if (lastReelFingerprint != nonReelKey) {
+                lastReelFingerprint = nonReelKey
                 DiagnosticRepository.record(
                     extraction.toDiagnosticSnapshot(DiagnosticRepository.nextSnapshotId())
                         .copy(decisionSummary = "Ignored (${metadata.screenContext})"),
@@ -91,25 +130,28 @@ class FeedAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Deduplicate repeated UI events on the exact same video
-        val fingerprint = metadata.contentFingerprint()
-        if (fingerprint == lastReelFingerprint) return
-        lastReelFingerprint = fingerprint
+        // Only deduplicate when the video has usable text and we're not forcing a post-swipe recheck
+        val fingerprint = if (metadata.hasUsableText) metadata.contentFingerprint() else null
+        if (!forceReevaluate && fingerprint != null && fingerprint == lastReelFingerprint) {
+            return
+        }
 
         val prefs = PreferencesRepository.preferences.value
         val decision = policyEngine.evaluate(metadata, prefs)
+        val nowElapsed = SystemClock.elapsedRealtime()
 
         if (decision.type == FilterDecisionType.ALLOW) {
+            if (fingerprint != null) lastReelFingerprint = fingerprint
             autoSkipGuard.recordAllowedVideo()
             PreferencesRepository.recordOutcome(wasNudged = false)
             overlayController?.hide()
         } else if (decision.type == FilterDecisionType.NUDGE_OFF_TOPIC) {
-            PreferencesRepository.recordOutcome(wasNudged = true)
-
             if (prefs.actionMode == FilterActionMode.AUTO_SKIP_CURTAIN) {
                 when (autoSkipGuard.evaluate(nowElapsed)) {
                     AutoSkipGuard.SkipGateResult.ALLOW_SKIP -> {
+                        if (fingerprint != null) lastReelFingerprint = fingerprint
                         autoSkipGuard.recordAutoSkip(nowElapsed)
+                        PreferencesRepository.recordOutcome(wasNudged = true)
                         overlayController?.render(
                             decision = decision,
                             overlayEnabled = prefs.overlayEnabled,
@@ -119,7 +161,20 @@ class FeedAccessibilityService : AccessibilityService() {
                         // Brief delay so the shield covers the video before the swipe executes
                         mainHandler.postDelayed({ performHumanSwipeUp() }, 120L)
                     }
+                    AutoSkipGuard.SkipGateResult.COOLDOWN_ACTIVE -> {
+                        // Do NOT lock lastReelFingerprint! Shield the video and re-evaluate right after cooldown.
+                        overlayController?.render(
+                            decision = decision,
+                            overlayEnabled = prefs.overlayEnabled,
+                            actionMode = FilterActionMode.FOCUS_CURTAIN,
+                        )
+                        val waitMs = autoSkipGuard.remainingCooldownMs(nowElapsed) + 120L
+                        scheduleSettledRecheck(pkg, delayMs = waitMs)
+                        return
+                    }
                     AutoSkipGuard.SkipGateResult.CIRCUIT_BREAKER_TRIPPED -> {
+                        if (fingerprint != null) lastReelFingerprint = fingerprint
+                        PreferencesRepository.recordOutcome(wasNudged = true)
                         overlayController?.render(
                             decision = decision,
                             overlayEnabled = prefs.overlayEnabled,
@@ -127,15 +182,10 @@ class FeedAccessibilityService : AccessibilityService() {
                             isCircuitBreakerTripped = true,
                         )
                     }
-                    AutoSkipGuard.SkipGateResult.COOLDOWN_ACTIVE -> {
-                        overlayController?.render(
-                            decision = decision,
-                            overlayEnabled = prefs.overlayEnabled,
-                            actionMode = FilterActionMode.FOCUS_CURTAIN,
-                        )
-                    }
                 }
             } else {
+                if (fingerprint != null) lastReelFingerprint = fingerprint
+                PreferencesRepository.recordOutcome(wasNudged = true)
                 overlayController?.render(
                     decision = decision,
                     overlayEnabled = prefs.overlayEnabled,
@@ -150,8 +200,26 @@ class FeedAccessibilityService : AccessibilityService() {
         )
     }
 
+    private fun scheduleSettledRecheck(pkg: String, delayMs: Long) {
+        cancelPendingRecheck()
+        val task = Runnable {
+            if (activeTargetPackage != pkg) return@Runnable
+            val extractor = extractorRegistry.forPackage(pkg) ?: return@Runnable
+            lastProcessedElapsedMs = SystemClock.elapsedRealtime()
+            inspectActiveWindow(pkg, extractor, forceReevaluate = true)
+        }
+        pendingRecheckRunnable = task
+        mainHandler.postDelayed(task, delayMs)
+    }
+
+    private fun cancelPendingRecheck() {
+        pendingRecheckRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRecheckRunnable = null
+    }
+
     /**
-     * Dispatches a smooth, human-like vertical swipe-up gesture to advance to the next Reel/Short.
+     * Dispatches a smooth, human-like vertical swipe-up gesture to advance to the next Reel/Short,
+     * then clears the fingerprint and schedules a settled inspection of the incoming video.
      */
     private fun performHumanSwipeUp() {
         val metrics = resources.displayMetrics
@@ -159,6 +227,7 @@ class FeedAccessibilityService : AccessibilityService() {
         val height = metrics.heightPixels.toFloat()
         if (width <= 0f || height <= 0f) return
 
+        isSwipeInProgress = true
         val jitterX = Random.nextFloat() * 0.08f - 0.04f
         val startX = width * (0.50f + jitterX)
         val endX = width * (0.50f + jitterX * 0.5f)
@@ -175,14 +244,41 @@ class FeedAccessibilityService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(swipePath, 0L, durationMs))
             .build()
 
-        dispatchGesture(gesture, null, null)
+        val dispatched = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    onSwipeFinished()
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    onSwipeFinished()
+                }
+            },
+            mainHandler,
+        )
+
+        if (!dispatched) {
+            onSwipeFinished()
+        }
+    }
+
+    private fun onSwipeFinished() {
+        isSwipeInProgress = false
+        // Reset fingerprint so the newly landed video is ALWAYS evaluated fresh
+        lastReelFingerprint = null
+        val pkg = activeTargetPackage ?: return
+        // Wait for the feed animation + new caption nodes to settle, then inspect
+        scheduleSettledRecheck(pkg, delayMs = 800L)
     }
 
     override fun onInterrupt() {
+        cancelPendingRecheck()
         overlayController?.hide()
     }
 
     override fun onDestroy() {
+        cancelPendingRecheck()
         overlayController?.hide()
         overlayController = null
         DiagnosticRepository.setServiceConnected(false)
@@ -216,7 +312,8 @@ class FeedAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private const val DEBOUNCE_INTERVAL_MS = 350L
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+        private const val DEBOUNCE_INTERVAL_MS = 300L
         private const val MAX_TREE_DEPTH = 18
     }
 }

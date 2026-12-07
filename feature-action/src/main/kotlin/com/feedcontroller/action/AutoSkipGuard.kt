@@ -5,7 +5,7 @@ package com.feedcontroller.action
  * Prevents infinite swipe loops and robotic rapid swiping.
  */
 class AutoSkipGuard(
-    private val cooldownMs: Long = 1_500L,
+    private val cooldownMs: Long = 1_100L,
     private val maxConsecutiveSkips: Int = 5,
 ) {
     enum class SkipGateResult {
@@ -26,6 +26,9 @@ class AutoSkipGuard(
         }
         return SkipGateResult.ALLOW_SKIP
     }
+
+    fun remainingCooldownMs(nowElapsedMs: Long): Long =
+        (cooldownMs - (nowElapsedMs - lastSkipTimeMs)).coerceAtLeast(0L)
 
     fun recordAutoSkip(nowElapsedMs: Long) {
         lastSkipTimeMs = nowElapsedMs
