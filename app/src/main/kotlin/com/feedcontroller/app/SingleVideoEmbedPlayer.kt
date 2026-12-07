@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -91,6 +92,7 @@ fun SingleVideoEmbedPlayer(
     key(safeId) {
         var playerReady by remember { mutableStateOf(false) }
         var isPlaying by remember { mutableStateOf(false) }
+        var hasVideoRevealed by remember { mutableStateOf(false) }
         var isMuted by remember { mutableStateOf(false) }
         var currentSec by remember { mutableFloatStateOf(0f) }
         var durationSec by remember { mutableFloatStateOf(0f) }
@@ -108,6 +110,14 @@ fun SingleVideoEmbedPlayer(
                 PlayerConstants.PlaybackRate.RATE_1_5 to "1.5x",
                 PlayerConstants.PlaybackRate.RATE_2 to "2x",
             )
+        }
+
+        // Reveal the video smoothly ONLY after actual playback has started (hides the initial 1-2s YouTube splash)
+        LaunchedEffect(isPlaying) {
+            if (isPlaying && !hasVideoRevealed) {
+                delay(450L)
+                hasVideoRevealed = true
+            }
         }
 
         // Auto-hide custom controls after 2.5s while playing
@@ -236,12 +246,14 @@ fun SingleVideoEmbedPlayer(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) {
-                        showControls = !showControls
+                        if (hasVideoRevealed) {
+                            showControls = !showControls
+                        }
                     },
             )
 
             // 3. Minimal thin white progress line at bottom even when controls are hidden
-            if (playerReady && !showControls && durationSec > 0f) {
+            if (hasVideoRevealed && !showControls && durationSec > 0f) {
                 val fraction = (currentSec / durationSec).coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
@@ -259,9 +271,9 @@ fun SingleVideoEmbedPlayer(
                 }
             }
 
-            // 4. Our Own Sleek Monochrome Controls Overlay (auto-fades cleanly)
+            // 4. Our Own Sleek Monochrome Controls Overlay (disabled until video has smoothly revealed)
             AnimatedVisibility(
-                visible = playerReady && showControls && playerError == null,
+                visible = hasVideoRevealed && showControls && playerError == null,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize(),
@@ -397,11 +409,24 @@ fun SingleVideoEmbedPlayer(
                 }
             }
 
-            if (!playerReady && playerError == null) {
-                CircularProgressIndicator(
-                    color = MonochromeColors.Primary,
-                    strokeWidth = 2.dp,
-                )
+            // 5. Seamless black curtain covering the initial 1-2s embed splash until playback starts
+            AnimatedVisibility(
+                visible = !hasVideoRevealed && playerError == null,
+                enter = fadeIn(tween(100)),
+                exit = fadeOut(tween(260)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = MonochromeColors.Primary,
+                        strokeWidth = 2.dp,
+                    )
+                }
             }
 
             playerError?.let { err ->
