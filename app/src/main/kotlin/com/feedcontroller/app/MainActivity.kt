@@ -1,12 +1,15 @@
 package com.feedcontroller.app
 
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -24,18 +27,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,7 +70,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -136,6 +146,7 @@ fun MasteryFeedRoot(
     onOpenOverlaySettings: () -> Unit,
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val masteryState by MasteryRepository.state.collectAsStateWithLifecycle()
@@ -152,9 +163,22 @@ fun MasteryFeedRoot(
     var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var showDisclosureDialog by remember { mutableStateOf(false) }
     var insightTargetVideo by remember { mutableStateOf<MasteryVideo?>(null) }
+    var fullscreenVideo by remember { mutableStateOf<MasteryVideo?>(null) }
 
     LaunchedEffect(openFeedSignal) {
         if (openFeedSignal > 0) selectedTab = 0
+    }
+
+    // Rotate to landscape cleanly when user enters Fullscreen mode on a video they love
+    DisposableEffect(fullscreenVideo) {
+        if (fullscreenVideo != null) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -181,6 +205,46 @@ fun MasteryFeedRoot(
             channelAffinities = masteryState.channelAffinities,
             mutedChannelIds = masteryState.mutedChannelIds,
         )
+    }
+
+    // Dedicated Fullscreen Landscape Video Mode
+    fullscreenVideo?.let { video ->
+        BackHandler { fullscreenVideo = null }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            SingleVideoEmbedPlayer(
+                videoId = video.videoId,
+                isActive = true,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(16.dp)
+                    .clickable { fullscreenVideo = null },
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xB30F0F0F),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Exit fullscreen",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text("Exit", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        return
     }
 
     if (showDisclosureDialog) {
@@ -233,7 +297,7 @@ fun MasteryFeedRoot(
                     NavigationBarItem(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Rounded.List, contentDescription = "Topics") },
+                        icon = { Icon(Icons.AutoMirrored.Rounded.List, contentDescription = "Topics") },
                         label = { Text("Topics", fontSize = 11.sp) },
                         colors = itemColors,
                     )
@@ -255,7 +319,7 @@ fun MasteryFeedRoot(
                 .padding(innerPadding),
         ) {
             when (selectedTab) {
-                0 -> VerticalMasteryFeedScreen(
+                0 -> FacebookReelsStyleFeedScreen(
                     track = masteryState.activeTrack,
                     level = masteryState.preferredLevel,
                     videos = sessionQueue,
@@ -272,6 +336,7 @@ fun MasteryFeedRoot(
                         MasteryRepository.selectLevel(next)
                     },
                     onSaveInsight = { insightTargetVideo = it },
+                    onOpenFullscreen = { fullscreenVideo = it },
                     onBoostCreator = { video ->
                         val currentAff = masteryState.channelAffinities[video.channelId] ?: 0.0
                         val signal = DwellSignal(video.videoId, video.channelId, dwellSeconds = 0, wasBoosted = true)
@@ -313,7 +378,7 @@ fun MasteryFeedRoot(
 }
 
 @Composable
-private fun VerticalMasteryFeedScreen(
+private fun FacebookReelsStyleFeedScreen(
     track: MasteryTrack,
     level: MasteryLevel,
     videos: List<MasteryVideo>,
@@ -323,22 +388,98 @@ private fun VerticalMasteryFeedScreen(
     onUnmuteAll: () -> Unit,
     onCycleLevel: () -> Unit,
     onSaveInsight: (MasteryVideo) -> Unit,
+    onOpenFullscreen: (MasteryVideo) -> Unit,
     onBoostCreator: (MasteryVideo) -> Unit,
     onMuteCreator: (MasteryVideo) -> Unit,
     onDwellRecorded: (MasteryVideo, Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MonochromeColors.Background)
-            .statusBarsPadding(),
+            .background(Color.Black),
     ) {
-        // Minimal YouTube/Spotify Dark Header
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = MonochromeColors.Primary,
+                strokeWidth = 2.dp,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else if (videos.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "No videos loaded",
+                    color = MonochromeColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                )
+                Text(
+                    "Check your connection or pick another topic.",
+                    color = MonochromeColors.TextSecondary,
+                    fontSize = 14.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOpenTracks) { Text("Topics") }
+                    if (hasMutedChannels) {
+                        OutlinedButton(onClick = onUnmuteAll) { Text("Unmute all") }
+                    }
+                }
+            }
+        } else {
+            val pagerState = rememberPagerState(pageCount = { videos.size })
+
+            var activeVideo by remember(videos) { mutableStateOf<MasteryVideo?>(videos.firstOrNull()) }
+            var pageEnteredAtMs by remember(videos) { mutableStateOf(SystemClock.elapsedRealtime()) }
+
+            LaunchedEffect(pagerState.settledPage, videos) {
+                val settled = pagerState.settledPage
+                val currentVideo = videos.getOrNull(settled) ?: return@LaunchedEffect
+                val prev = activeVideo
+                if (prev != null && prev.videoId != currentVideo.videoId) {
+                    val dwellSec = ((SystemClock.elapsedRealtime() - pageEnteredAtMs) / 1000L).toInt()
+                    onDwellRecorded(prev, dwellSec)
+                    activeVideo = currentVideo
+                    pageEnteredAtMs = SystemClock.elapsedRealtime()
+                }
+            }
+
+            VerticalPager(
+                state = pagerState,
+                key = { videos[it].videoId },
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 0,
+            ) { page ->
+                val video = videos[page]
+                val isCurrentPage = pagerState.settledPage == page
+
+                FacebookReelsPage(
+                    video = video,
+                    isActive = isCurrentPage,
+                    onSaveInsight = { onSaveInsight(video) },
+                    onOpenFullscreen = { onOpenFullscreen(video) },
+                    onBoostCreator = { onBoostCreator(video) },
+                    onMuteCreator = {
+                        onMuteCreator(video)
+                        if (page + 1 < videos.size) {
+                            scope.launch { pagerState.animateScrollToPage(page + 1) }
+                        }
+                    },
+                )
+            }
+        }
+
+        // Top Minimal Reels Header Overlay
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -349,125 +490,49 @@ private fun VerticalMasteryFeedScreen(
             ) {
                 Text(
                     text = track.displayName,
-                    color = MonochromeColors.TextPrimary,
-                    fontSize = 20.sp,
+                    color = Color.White,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "Switch topic",
-                    tint = MonochromeColors.TextSecondary,
+                    tint = Color.White,
                     modifier = Modifier.size(22.dp),
                 )
             }
 
             NeutralPill(label = level.displayName, onClick = onCycleLevel)
         }
-
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    color = MonochromeColors.Primary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            } else if (videos.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        "No videos loaded",
-                        color = MonochromeColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 17.sp,
-                    )
-                    Text(
-                        "Check your connection or pick another topic.",
-                        color = MonochromeColors.TextSecondary,
-                        fontSize = 14.sp,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenTracks) { Text("Topics") }
-                        if (hasMutedChannels) {
-                            OutlinedButton(onClick = onUnmuteAll) { Text("Unmute all") }
-                        }
-                    }
-                }
-            } else {
-                val pagerState = rememberPagerState(pageCount = { videos.size })
-
-                var activeVideo by remember(videos) { mutableStateOf<MasteryVideo?>(videos.firstOrNull()) }
-                var pageEnteredAtMs by remember(videos) { mutableStateOf(SystemClock.elapsedRealtime()) }
-
-                LaunchedEffect(pagerState.settledPage, videos) {
-                    val settled = pagerState.settledPage
-                    val currentVideo = videos.getOrNull(settled) ?: return@LaunchedEffect
-                    val prev = activeVideo
-                    if (prev != null && prev.videoId != currentVideo.videoId) {
-                        val dwellSec = ((SystemClock.elapsedRealtime() - pageEnteredAtMs) / 1000L).toInt()
-                        onDwellRecorded(prev, dwellSec)
-                        activeVideo = currentVideo
-                        pageEnteredAtMs = SystemClock.elapsedRealtime()
-                    }
-                }
-
-                VerticalPager(
-                    state = pagerState,
-                    key = { videos[it].videoId },
-                    modifier = Modifier.fillMaxSize(),
-                    beyondViewportPageCount = 0,
-                ) { page ->
-                    val video = videos[page]
-                    val isCurrentPage = pagerState.settledPage == page
-
-                    MasteryVideoPage(
-                        video = video,
-                        index = page,
-                        total = videos.size,
-                        isActive = isCurrentPage,
-                        onSaveInsight = { onSaveInsight(video) },
-                        onBoostCreator = { onBoostCreator(video) },
-                        onMuteCreator = {
-                            onMuteCreator(video)
-                            if (page + 1 < videos.size) {
-                                scope.launch { pagerState.animateScrollToPage(page + 1) }
-                            }
-                        },
-                        onNext = {
-                            if (page + 1 < videos.size) {
-                                scope.launch { pagerState.animateScrollToPage(page + 1) }
-                            }
-                        },
-                    )
-                }
-            }
-        }
     }
 }
 
+/**
+ * Facebook Reels-inspired vertical page:
+ * - Centered unclipped 16:9 media stage in the middle of the black canvas
+ * - Right-side vertical icon rail (Save, Boost, Fullscreen, Mute)
+ * - Bottom-left channel avatar, bold channel name, and caption text over a soft gradient scrim
+ */
 @Composable
-private fun MasteryVideoPage(
+private fun FacebookReelsPage(
     video: MasteryVideo,
-    index: Int,
-    total: Int,
     isActive: Boolean,
     onSaveInsight: () -> Unit,
+    onOpenFullscreen: () -> Unit,
     onBoostCreator: () -> Unit,
     onMuteCreator: () -> Unit,
-    onNext: () -> Unit,
 ) {
-    Column(
+    var captionExpanded by remember(video.videoId) { mutableStateOf(false) }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MonochromeColors.Background),
+            .background(Color.Black),
     ) {
-        // Unclipped full-bleed 16:9 hardware-accelerated native YouTube player
+        // 1. Centered Media Player Stage (middle of screen)
         Box(
             modifier = Modifier
+                .align(Alignment.Center)
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
                 .background(Color.Black),
@@ -478,53 +543,139 @@ private fun MasteryVideoPage(
             )
         }
 
-        // Clean YouTube Dark editorial block below video
+        // 2. Subtle Bottom Gradient Scrim for Legibility
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(210.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color(0xE6000000)),
+                    ),
+                ),
+        )
+
+        // 3. Bottom-Right Vertical Reels Action Rail (Save / More / Full / Mute)
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .align(Alignment.BottomEnd)
+                .padding(end = 14.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Text(
-                text = video.title,
-                color = MonochromeColors.TextPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 24.sp,
+            ReelsRailAction(
+                icon = Icons.Rounded.Star,
+                label = "Save",
+                onClick = onSaveInsight,
             )
-
-            Text(
-                text = "${video.channelName}  ·  ${video.level.displayName}  ·  ${index + 1} of $total",
-                color = MonochromeColors.TextSecondary,
-                fontSize = 13.sp,
+            ReelsRailAction(
+                icon = Icons.Rounded.ThumbUp,
+                label = "More",
+                onClick = onBoostCreator,
             )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Clean neutral pill action bar (YouTube Dark style)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                NeutralPill(label = "Save", emphasized = true, onClick = onSaveInsight)
-                NeutralPill(label = "More like this", onClick = onBoostCreator)
-                NeutralPill(label = "Mute", onClick = onMuteCreator)
-                Spacer(modifier = Modifier.weight(1f))
-                NeutralPill(label = "Next", onClick = onNext)
-            }
+            ReelsRailAction(
+                icon = Icons.Rounded.Add,
+                label = "Full",
+                onClick = onOpenFullscreen,
+            )
+            ReelsRailAction(
+                icon = Icons.Rounded.Close,
+                label = "Mute",
+                onClick = onMuteCreator,
+            )
         }
 
-        Spacer(modifier = Modifier.weight(1f))
-
-        Text(
-            text = "Swipe up for next video",
-            color = MonochromeColors.TextMuted,
-            fontSize = 12.sp,
+        // 4. Bottom-Left Facebook Reels Channel + Caption Block
+        Column(
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(bottom = 16.dp),
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 78.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MonochromeColors.Pill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = video.channelName.firstOrNull()?.uppercase() ?: "F",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Text(
+                    text = video.channelName,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0x33FFFFFF),
+                ) {
+                    Text(
+                        text = video.level.displayName,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            Text(
+                text = video.title,
+                color = Color(0xFFF1F1F1),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                maxLines = if (captionExpanded) 5 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { captionExpanded = !captionExpanded },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReelsRailAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.clickable { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color(0x66272727)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -640,7 +791,6 @@ private fun LibraryAndShieldScreen(
             )
         }
 
-        // Clean flat summary row
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -661,7 +811,6 @@ private fun LibraryAndShieldScreen(
             }
         }
 
-        // Redirect Shield Settings
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -778,7 +927,7 @@ private fun InsightListRow(insight: SavedInsight, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun NeutralPill(
+fun NeutralPill(
     label: String,
     emphasized: Boolean = false,
     onClick: () -> Unit,
