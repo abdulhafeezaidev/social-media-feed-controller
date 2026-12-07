@@ -12,8 +12,8 @@ android {
         applicationId = "com.feedcontroller.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.0.0"
+        versionCode = 7
+        versionName = "2.1.0"
     }
 
     buildTypes {
@@ -52,6 +52,8 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
+    implementation(libs.androidx.material.icons.core)
+    implementation(libs.youtube.player.core)
 
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)

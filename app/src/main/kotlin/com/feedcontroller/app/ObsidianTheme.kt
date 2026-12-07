@@ -6,38 +6,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 /**
- * OLED Obsidian Studio design tokens (grounded in DESIGN.md).
+ * Neutral Monochrome Dark design system inspired by YouTube Dark & Spotify Dark.
+ * Strictly zero neon purple/teal gradients and zero glowing card borders.
  */
-object ObsidianColors {
-    val Canvas = Color(0xFF07090E)
-    val SurfaceElevated = Color(0xFF111622)
-    val SurfaceGlass = Color(0xD9111622)
-    val Hairline = Color(0xFF232B3E)
-    val AccentPrimary = Color(0xFF7C6BFF)
-    val AccentEmerald = Color(0xFF22D3A6)
-    val AccentAmber = Color(0xFFF59E0B)
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFF94A3B8)
-    val TextMuted = Color(0xFF64748B)
+object MonochromeColors {
+    val Background = Color(0xFF0F0F0F)
+    val Surface = Color(0xFF1C1C1E)
+    val Pill = Color(0xFF272727)
+    val Divider = Color(0xFF2C2C2E)
+    val Primary = Color(0xFFFFFFFF)
+    val OnPrimary = Color(0xFF0F0F0F)
+    val TextPrimary = Color(0xFFF1F1F1)
+    val TextSecondary = Color(0xFFAAAAAA)
+    val TextMuted = Color(0xFF71717A)
 }
 
-private val ObsidianColorScheme = darkColorScheme(
-    primary = ObsidianColors.AccentPrimary,
-    onPrimary = Color(0xFF0B0E17),
-    secondary = ObsidianColors.AccentEmerald,
-    background = ObsidianColors.Canvas,
-    onBackground = ObsidianColors.TextPrimary,
-    surface = ObsidianColors.SurfaceElevated,
-    onSurface = ObsidianColors.TextPrimary,
-    surfaceVariant = Color(0xFF182032),
-    onSurfaceVariant = ObsidianColors.TextSecondary,
-    outline = ObsidianColors.Hairline,
+private val MonochromeDarkScheme = darkColorScheme(
+    primary = MonochromeColors.Primary,
+    onPrimary = MonochromeColors.OnPrimary,
+    secondary = MonochromeColors.TextSecondary,
+    background = MonochromeColors.Background,
+    onBackground = MonochromeColors.TextPrimary,
+    surface = MonochromeColors.Surface,
+    onSurface = MonochromeColors.TextPrimary,
+    surfaceVariant = MonochromeColors.Pill,
+    onSurfaceVariant = MonochromeColors.TextSecondary,
+    outline = MonochromeColors.Divider,
 )
 
 @Composable
-fun ObsidianTheme(content: @Composable () -> Unit) {
+fun MonochromeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = ObsidianColorScheme,
+        colorScheme = MonochromeDarkScheme,
         content = content,
     )
 }
