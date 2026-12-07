@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">Reads visible Instagram Reels captions and hashtags locally on your device to measure feed filtering accuracy. Never reads DMs, passwords, or keystrokes, and never sends data off your device.</string>
+</resources>
