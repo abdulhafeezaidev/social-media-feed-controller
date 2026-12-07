@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Used strictly to load the embedded 1-Topic YouTube Focus Feed player. Zero telemetry/tracking. -->
+    <!-- Used strictly to fetch curated topic feeds and play videos. Zero Accessibility or Overlay permissions. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Used for the calm Dopamine Redirect Shield when opening random Reels/Shorts feeds. -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"
@@ -22,28 +20,5 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <service
-            android:name="com.feedcontroller.accessibility.FeedAccessibilityService"
-            android:exported="false"
-            android:label="@string/accessibility_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/feed_accessibility_service_config" />
-        </service>
-
-        <service
-            android:name=".FeedControllerTileService"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
     </application>
 </manifest>

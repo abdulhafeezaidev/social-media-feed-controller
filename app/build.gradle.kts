@@ -12,8 +12,8 @@ android {
         applicationId = "com.feedcontroller.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "2.3.1"
+        versionCode = 12
+        versionName = "2.4.0"
     }
 
     buildTypes {
@@ -40,8 +40,6 @@ dependencies {
     implementation(project(":core-model"))
     implementation(project(":core-classifier"))
     implementation(project(":core-data"))
-    implementation(project(":feature-action"))
-    implementation(project(":feature-accessibility"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

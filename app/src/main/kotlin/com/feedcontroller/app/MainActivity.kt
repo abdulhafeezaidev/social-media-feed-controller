@@ -79,11 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.feedcontroller.accessibility.DiagnosticRepository
 import com.feedcontroller.classifier.MasteryFeedRanker
 import com.feedcontroller.core.model.DwellSignal
 import com.feedcontroller.core.model.MasteryLevel
@@ -91,68 +87,32 @@ import com.feedcontroller.core.model.MasteryTrack
 import com.feedcontroller.core.model.MasteryVideo
 import com.feedcontroller.core.model.SavedInsight
 import com.feedcontroller.data.MasteryRepository
-import com.feedcontroller.data.PreferencesRepository
 import com.feedcontroller.data.YouTubeAtomFeedFetcher
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val openFeedSignal = mutableIntStateOf(0)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
-        PreferencesRepository.init(applicationContext)
         MasteryRepository.init(applicationContext)
-        if (intent?.getBooleanExtra("open_focus_feed", false) == true) {
-            openFeedSignal.intValue += 1
-        }
 
         setContent {
             MonochromeTheme {
-                MasteryFeedRoot(
-                    openFeedSignal = openFeedSignal.intValue,
-                    onOpenAccessibilitySettings = {
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    },
-                    onOpenOverlaySettings = {
-                        startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:$packageName"),
-                            ),
-                        )
-                    },
-                )
+                MasteryFeedRoot()
             }
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        if (intent.getBooleanExtra("open_focus_feed", false)) {
-            openFeedSignal.intValue += 1
         }
     }
 }
 
 @Composable
-fun MasteryFeedRoot(
-    openFeedSignal: Int,
-    onOpenAccessibilitySettings: () -> Unit,
-    onOpenOverlaySettings: () -> Unit,
-) {
+fun MasteryFeedRoot() {
     val context = LocalContext.current
     val activity = context as? Activity
-    val lifecycleOwner = LocalLifecycleOwner.current
 
     val masteryState by MasteryRepository.state.collectAsStateWithLifecycle()
-    val shieldPrefs by PreferencesRepository.preferences.collectAsStateWithLifecycle()
-    val shieldStats by PreferencesRepository.stats.collectAsStateWithLifecycle()
-    val diagnosticState by DiagnosticRepository.state.collectAsStateWithLifecycle()
 
     val fetcher = remember { YouTubeAtomFeedFetcher() }
     val ranker = remember { MasteryFeedRanker() }
@@ -160,14 +120,8 @@ fun MasteryFeedRoot(
     var selectedTab by remember { mutableIntStateOf(0) }
     var rawVideos by remember { mutableStateOf<List<MasteryVideo>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
-    var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    var showDisclosureDialog by remember { mutableStateOf(false) }
     var insightTargetVideo by remember { mutableStateOf<MasteryVideo?>(null) }
     var fullscreenVideo by remember { mutableStateOf<MasteryVideo?>(null) }
-
-    LaunchedEffect(openFeedSignal) {
-        if (openFeedSignal > 0) selectedTab = 0
-    }
 
     // Rotate to landscape cleanly when user enters Fullscreen mode on a video they love
     DisposableEffect(fullscreenVideo) {
@@ -179,16 +133,6 @@ fun MasteryFeedRoot(
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                canDrawOverlays = Settings.canDrawOverlays(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(masteryState.activeTrack) {
@@ -245,16 +189,6 @@ fun MasteryFeedRoot(
             }
         }
         return
-    }
-
-    if (showDisclosureDialog) {
-        DisclosureModal(
-            onDismiss = { showDisclosureDialog = false },
-            onProceed = {
-                showDisclosureDialog = false
-                onOpenAccessibilitySettings()
-            },
-        )
     }
 
     insightTargetVideo?.let { video ->
@@ -363,14 +297,10 @@ fun MasteryFeedRoot(
                         selectedTab = 0
                     },
                 )
-                else -> LibraryAndShieldScreen(
+                else -> LibraryScreen(
                     masteryState = masteryState,
-                    isShieldEnabled = shieldPrefs.isShieldEnabled,
-                    redirectsSaved = shieldStats.redirectsSaved,
-                    isServiceConnected = diagnosticState.isServiceConnected,
-                    canDrawOverlays = canDrawOverlays,
-                    onRequestAccessibility = { showDisclosureDialog = true },
-                    onOpenOverlaySettings = onOpenOverlaySettings,
+                    onResetWatched = { MasteryRepository.resetWatchedHistory() },
+                    onUnmuteAll = { MasteryRepository.unmuteAllChannels() },
                 )
             }
         }
@@ -765,14 +695,10 @@ private fun TracksSelectorScreen(
 }
 
 @Composable
-private fun LibraryAndShieldScreen(
+private fun LibraryScreen(
     masteryState: MasteryRepository.MasteryState,
-    isShieldEnabled: Boolean,
-    redirectsSaved: Long,
-    isServiceConnected: Boolean,
-    canDrawOverlays: Boolean,
-    onRequestAccessibility: () -> Unit,
-    onOpenOverlaySettings: () -> Unit,
+    onResetWatched: () -> Unit,
+    onUnmuteAll: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
@@ -806,54 +732,16 @@ private fun LibraryAndShieldScreen(
                     StatCell("${masteryState.stats.focusMinutes}m", "Focus")
                     StatCell("${masteryState.stats.completionRatePercent}%", "Deep watch")
                     StatCell("${masteryState.savedInsights.size}", "Saved")
-                    StatCell("$redirectsSaved", "Redirects")
+                    StatCell("${masteryState.watchedVideoIds.size}", "Watched")
                 }
             }
         }
 
         item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MonochromeColors.Surface,
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Reels & Shorts Redirect",
-                                color = MonochromeColors.TextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "Redirects random feeds back to ${masteryState.activeTrack.displayName}.",
-                                color = MonochromeColors.TextSecondary,
-                                fontSize = 13.sp,
-                            )
-                        }
-                        Switch(
-                            checked = isShieldEnabled,
-                            onCheckedChange = { PreferencesRepository.setShieldEnabled(it) },
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NeutralPill(
-                            label = if (isServiceConnected) "Service active" else "Enable service",
-                            onClick = onRequestAccessibility,
-                        )
-                        NeutralPill(
-                            label = if (canDrawOverlays) "Overlay ready" else "Enable overlay",
-                            onClick = onOpenOverlaySettings,
-                        )
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NeutralPill(label = "Reset watched", onClick = onResetWatched)
+                if (masteryState.mutedChannelIds.isNotEmpty()) {
+                    NeutralPill(label = "Unhide creators", onClick = onUnmuteAll)
                 }
             }
         }
