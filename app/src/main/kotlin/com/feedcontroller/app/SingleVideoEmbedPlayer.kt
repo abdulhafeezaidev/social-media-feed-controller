@@ -2,6 +2,7 @@ package com.feedcontroller.app
 
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,15 +30,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 
 /**
- * Native hardware-accelerated YouTube player using standard automatic initialization
- * (the official Jetpack Compose pattern for android-youtube-player 12.x).
+ * Native hardware-accelerated YouTube player using android-youtube-player 13.0.0.
  *
- * - Renders loading indicator until video stream is ready
- * - Surfaces clear fallback ("Open in YouTube") if a specific video disables embedding
- * - Releases cleanly when swiped off-screen or when Activity pauses
+ * Fixes the upstream YouTube www-widgetapi.js "Uncaught Error: Invalid video id" bug by:
+ * 1. Using android-youtube-player 13.0.0 with context-aware IFramePlayerOptions.Builder(ctx)
+ * 2. Passing the validated videoId directly into playerView.initialize(..., videoId = safeId)
  */
 @Composable
 fun SingleVideoEmbedPlayer(
@@ -90,23 +91,45 @@ fun SingleVideoEmbedPlayer(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
-                        enableAutomaticInitialization = true
+                        enableAutomaticInitialization = false
                         enableBackgroundPlayback(false)
                     }
                     lifecycleOwner.lifecycle.addObserver(playerView)
 
-                    playerView.addYouTubePlayerListener(
+                    val options = IFramePlayerOptions.Builder(ctx)
+                        .controls(1)
+                        .rel(0)
+                        .ivLoadPolicy(3)
+                        .autoplay(1)
+                        .build()
+
+                    playerView.initialize(
                         object : AbstractYouTubePlayerListener() {
                             override fun onReady(youTubePlayer: YouTubePlayer) {
+                                Log.d("FocusPlayer", "onReady videoId=$safeId")
                                 playerReady = true
                                 playerError = null
                                 youTubePlayer.loadVideo(safeId, 0f)
+                            }
+
+                            override fun onStateChange(
+                                youTubePlayer: YouTubePlayer,
+                                state: PlayerConstants.PlayerState,
+                            ) {
+                                Log.d("FocusPlayer", "state=$state videoId=$safeId")
+                                if (state == PlayerConstants.PlayerState.PLAYING ||
+                                    state == PlayerConstants.PlayerState.PAUSED ||
+                                    state == PlayerConstants.PlayerState.BUFFERING
+                                ) {
+                                    playerReady = true
+                                }
                             }
 
                             override fun onError(
                                 youTubePlayer: YouTubePlayer,
                                 error: PlayerConstants.PlayerError,
                             ) {
+                                Log.w("FocusPlayer", "onError=$error videoId=$safeId")
                                 playerReady = true
                                 playerError = when (error) {
                                     PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER ->
@@ -115,6 +138,9 @@ fun SingleVideoEmbedPlayer(
                                 }
                             }
                         },
+                        true,
+                        options,
+                        safeId,
                     )
 
                     playerViewRef = playerView
