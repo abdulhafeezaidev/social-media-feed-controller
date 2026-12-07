@@ -33,9 +33,12 @@
 
 ```text
 D:\social-media-feed-controller\
-├── app/                     # Compose UI, Prominent Disclosure, Diagnostic screen
-├── core-model/              # Pure Kotlin JVM models (ReelMetadata, ScreenContext, DiagnosticSnapshot)
-├── feature-accessibility/   # Read-only FeedAccessibilityService, NodeSnapshot, InstagramReelsExtractor
+├── app/                     # Compose Material 3 UI (Filter, Creators, Inspector tabs + Disclosure)
+├── core-model/              # Pure Kotlin JVM models (ReelMetadata, ClassificationResult, FilterDecision, UserFilterPreferences)
+├── core-classifier/         # Pure Kotlin LocalTopicClassifier + FilterPolicyEngine (100% JVM unit-tested)
+├── core-data/               # Local SharedPreferences + StateFlow repository (prefs, Creator Memory, aggregate stats)
+├── feature-action/          # CoPilotOverlayController (non-intrusive floating off-topic nudge banner)
+├── feature-accessibility/   # FeedAccessibilityService, NodeSnapshot, InstagramReelsExtractor, DiagnosticRepository
 ├── docs/
 │   └── 07-plan/tasks.md     # Living task board & acceptance criteria
 ├── .github/workflows/       # GitHub Actions CI (unit tests + debug APK cloud artifact)
@@ -47,11 +50,16 @@ D:\social-media-feed-controller\
 
 ## 4. Current Status & Handoff Log
 
-- **Current Phase:** Phase 1 — Accessibility Diagnostic Spike
+- **Current Phase:** MVP Complete (v0.2.0-mvp) — Ready for Real-Device Testing (`T002` Experiment D)
 - **Completed:**
   - `T000`: Technical Discovery Report & Product Direction Approval (Option 2: Mindful Feed Co-Pilot)
-  - `T001`: Project Scaffold & Read-Only Instagram Reels Accessibility Inspector (**VERIFIED** — `./gradlew.bat testDebugUnitTest :core-model:test assembleDebug --no-daemon` passed)
-- **Next Task:** `T002` — Run Experiment D on physical Android device (30 Reels), log empirical findings in `docs/01-discovery/experiment-d-results.md`, then proceed to `T003` (`:core-classifier` local NLP engine).
+  - `T001`: Project Scaffold & Read-Only Instagram Reels Accessibility Inspector
+  - `T003`: `:core-classifier` — Hybrid Lexicon + Hashtag Booster + Creator Memory + Strictness Policy (6 unit tests)
+  - `T004`: `:core-data` — Persistent local preferences, Creator Memory, custom keywords, aggregate-only stats
+  - `T005`: `:app` — Full 3-tab Jetpack Compose UI (`Filter`, `Creators`, `Inspector`) + Prominent Disclosure
+  - `T006`: `:feature-action` — Mindful Co-Pilot floating overlay banner wired to live AccessibilityService pipeline
+  - **Verification:** `.\gradlew.bat testDebugUnitTest :core-model:test :core-classifier:test assembleDebug --no-daemon` -> **BUILD SUCCESSFUL**
+- **Next Task:** `T002` — Install `app/build/outputs/apk/debug/app-debug.apk` on a physical Android phone, test on 30 Instagram Reels, and tune `InstagramReelsExtractor` / `CategoryLexicon` based on real-device observations.
 
 ---
 

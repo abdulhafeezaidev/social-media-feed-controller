@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- PRIVACY LAW: Zero INTERNET permission in MVP. All processing stays strictly on-device. -->
+    <!-- Optional permission for non-intrusive Mindful Co-Pilot floating nudge banner. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"

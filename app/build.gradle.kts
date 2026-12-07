@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0-spike"
+        versionName = "0.2.0-mvp"
     }
 
     buildTypes {
@@ -38,6 +38,9 @@ android {
 
 dependencies {
     implementation(project(":core-model"))
+    implementation(project(":core-classifier"))
+    implementation(project(":core-data"))
+    implementation(project(":feature-action"))
     implementation(project(":feature-accessibility"))
 
     implementation(libs.androidx.core.ktx)

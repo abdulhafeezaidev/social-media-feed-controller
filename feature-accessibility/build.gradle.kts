@@ -24,6 +24,9 @@ android {
 
 dependencies {
     api(project(":core-model"))
+    implementation(project(":core-classifier"))
+    implementation(project(":core-data"))
+    implementation(project(":feature-action"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)

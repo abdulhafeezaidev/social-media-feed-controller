@@ -24,4 +24,7 @@ rootProject.name = "SocialMediaFeedController"
 
 include(":app")
 include(":core-model")
+include(":core-classifier")
+include(":core-data")
+include(":feature-action")
 include(":feature-accessibility")

@@ -18,13 +18,13 @@
   - Human Gate **G1**: Go / Pivot decision before Phase 2
 
 ## Phase 2: Local Classifier & User Preferences
-- [ ] **`T003`** Build `:core-classifier` (Hybrid Lexicon + Hashtag Booster + Creator Memory + Strictness Policy) with JUnit suite
-- [ ] **`T004`** Build `:core-data` (Jetpack DataStore preferences + Room local creator allowlist/blocklist & aggregate stats)
-- [ ] **`T005`** Build Preferences & Category Selection Compose UI (`Technology`, `Education`, `Programming`, `Podcasts`, `Science`, `Business`, `Entertainment`, strictness levels)
+- [x] **`T003`** Build `:core-classifier` (Hybrid Lexicon + Hashtag Booster + Creator Memory + Strictness Policy) with JUnit suite
+- [x] **`T004`** Build `:core-data` (Persistent local preferences, Creator Memory, custom keywords & aggregate stats)
+- [x] **`T005`** Build Preferences & Category Selection Compose UI (`Technology`, `Education`, `Programming`, `Podcasts`, `Science`, `Business`, `Entertainment`, strictness levels, Creators tab, Inspector tab)
 
 ## Phase 3: Action Layer (Requires Gate G2 Approval)
-- [ ] **`T006`** Build `:feature-action` Overlay Co-Pilot (non-intrusive badge/curtain with 1-tap Skip / Watch Anyway / Trust Creator)
-- [ ] **`T007`** (Optional / Sideload Flavor Only) Gated `GestureSkipExecutor` with cooldown, consecutive-skip circuit breaker, and touch cancellation
+- [x] **`T006`** Build `:feature-action` Overlay Co-Pilot (non-intrusive floating banner with 1-tap Trust Creator / Dismiss / Pause)
+- [ ] **`T007`** (Optional / Sideload Flavor Only) Gated `GestureSkipExecutor` with cooldown, consecutive-skip circuit breaker, and touch cancellation (strictly gated behind on-device Experiment D results & explicit approval)
 
 ## Phase 4: Hardening & Release Readiness (Gate G3)
 - [ ] **`T008`** Battery/CPU profiling, edge-case hardening, privacy manifest audit, and signed release build setup

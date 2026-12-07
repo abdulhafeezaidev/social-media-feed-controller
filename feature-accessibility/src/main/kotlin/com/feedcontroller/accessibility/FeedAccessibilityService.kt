@@ -4,29 +4,48 @@ import android.accessibilityservice.AccessibilityService
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.feedcontroller.action.CoPilotOverlayController
+import com.feedcontroller.classifier.FilterPolicyEngine
+import com.feedcontroller.core.model.FilterDecisionType
+import com.feedcontroller.core.model.ScreenContext
+import com.feedcontroller.data.PreferencesRepository
 
 /**
- * Phase 1 strictly READ-ONLY AccessibilityService for Instagram Reels feasibility diagnostics.
+ * Mindful Feed Co-Pilot AccessibilityService (Option 2 MVP).
  *
- * Restrictions enforced by design:
+ * Privacy & Safety Laws enforced by design:
  * - Scoped exclusively to com.instagram.android
- * - Zero gesture injection, zero clicking, zero scrolling
+ * - Zero gesture injection, zero clicking, zero automated scrolling
  * - Ignores TYPE_VIEW_TEXT_CHANGED (no keystroke monitoring)
- * - Debounced (350ms) and depth-capped (maxDepth = 18) to avoid UI jank and battery drain
+ * - Drops EditText/password nodes and strips text on Direct Messages & Comments
+ * - Debounced (350ms), depth-capped (18), and content-fingerprinted to avoid battery drain
  */
 class FeedAccessibilityService : AccessibilityService() {
 
     private val extractor = InstagramReelsExtractor()
+    private val policyEngine = FilterPolicyEngine()
+    private var overlayController: CoPilotOverlayController? = null
+
     private var lastProcessedElapsedMs: Long = 0L
+    private var lastReelFingerprint: String? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        PreferencesRepository.init(applicationContext)
+        overlayController = CoPilotOverlayController(
+            context = applicationContext,
+            onTrustCreator = { creator -> PreferencesRepository.trustCreator(creator) },
+            onPauseFiltering = { PreferencesRepository.setFilteringEnabled(false) },
+        )
         DiagnosticRepository.setServiceConnected(true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (event.packageName?.toString() != INSTAGRAM_PACKAGE) return
+        if (event.packageName?.toString() != INSTAGRAM_PACKAGE) {
+            overlayController?.hide()
+            return
+        }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
 
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -38,22 +57,55 @@ class FeedAccessibilityService : AccessibilityService() {
         val snapshotTree = captureSnapshot(root, depth = 0)
         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000L
 
-        val result = extractor.extract(
+        val extraction = extractor.extract(
             root = snapshotTree,
             extractionTimeMs = elapsedMs,
             capturedAtEpochMs = System.currentTimeMillis(),
         )
+        val metadata = extraction.metadata
+
+        // If user left Reels (e.g. DMs, Comments, Profile), hide overlay immediately
+        if (metadata.screenContext != ScreenContext.REELS_FEED) {
+            overlayController?.hide()
+            if (lastReelFingerprint != metadata.screenContext.name) {
+                lastReelFingerprint = metadata.screenContext.name
+                DiagnosticRepository.record(
+                    extraction.toDiagnosticSnapshot(DiagnosticRepository.nextSnapshotId())
+                        .copy(decisionSummary = "Ignored (${metadata.screenContext})"),
+                )
+            }
+            return
+        }
+
+        // Deduplicate repeated UI events on the exact same Reel
+        val fingerprint = metadata.contentFingerprint()
+        if (fingerprint == lastReelFingerprint) return
+        lastReelFingerprint = fingerprint
+
+        val prefs = PreferencesRepository.preferences.value
+        val decision = policyEngine.evaluate(metadata, prefs)
+
+        if (decision.type != FilterDecisionType.IGNORE_NON_REEL) {
+            PreferencesRepository.recordOutcome(
+                wasNudged = decision.type == FilterDecisionType.NUDGE_OFF_TOPIC,
+            )
+        }
+
+        overlayController?.render(decision, overlayEnabled = prefs.overlayEnabled)
 
         DiagnosticRepository.record(
-            result.toDiagnosticSnapshot(DiagnosticRepository.nextSnapshotId())
+            extraction.toDiagnosticSnapshot(DiagnosticRepository.nextSnapshotId())
+                .copy(decisionSummary = "${decision.type}: ${decision.reason}"),
         )
     }
 
     override fun onInterrupt() {
-        // Read-only diagnostic service; no active feedback streams to interrupt.
+        overlayController?.hide()
     }
 
     override fun onDestroy() {
+        overlayController?.hide()
+        overlayController = null
         DiagnosticRepository.setServiceConnected(false)
         super.onDestroy()
     }
@@ -71,7 +123,6 @@ class FeedAccessibilityService : AccessibilityService() {
             emptyList()
         }
 
-        // Never copy text from password or editable nodes even into transient memory
         val isProtected = node.isPassword || node.isEditable
         return NodeSnapshot(
             className = node.className?.toString(),

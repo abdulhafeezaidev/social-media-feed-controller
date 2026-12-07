@@ -14,6 +14,15 @@ enum class ContentCategory(val displayName: String) {
 }
 
 /**
+ * Controls how aggressively the FilterPolicyEngine nudges on uncertain or off-topic Reels.
+ */
+enum class FilterStrictness(val displayName: String, val description: String) {
+    LENIENT("Lenient", "Allows short/unknown captions; nudges only clear off-topic Reels."),
+    BALANCED("Balanced", "Allows unknown captions; nudges likely off-topic Reels."),
+    STRICT("Strict", "Requires a positive match in your preferred topics or trusted creators."),
+}
+
+/**
  * Coarse UI surface classification inside the target app so private surfaces
  * (such as Direct Messages or input fields) are never inspected.
  */
@@ -41,11 +50,77 @@ data class ReelMetadata(
 ) {
     val hasUsableText: Boolean
         get() = !captionText.isNullOrBlank() || hashtags.isNotEmpty() || !creatorHandle.isNullOrBlank()
+
+    /**
+     * Stable lightweight fingerprint for deduplicating repeated accessibility events
+     * on the same currently visible Reel.
+     */
+    fun contentFingerprint(): String {
+        val creator = creatorHandle?.lowercase().orEmpty()
+        val captionPrefix = captionText?.trim()?.take(64)?.lowercase().orEmpty()
+        val audio = audioLabel?.trim()?.take(32)?.lowercase().orEmpty()
+        return "$screenContext|$creator|$captionPrefix|$audio"
+    }
 }
 
 /**
- * Anonymized diagnostic summary used in Phase 1 (Experiment D) to measure
- * Instagram Reels accessibility feasibility without storing raw private text.
+ * Result of running the local on-device topic classifier on a Reel's text.
+ */
+data class ClassificationResult(
+    val topCategory: ContentCategory?,
+    val confidence: Double,
+    val categoryScores: Map<ContentCategory, Double>,
+    val matchedSignals: List<String>,
+)
+
+/**
+ * Actionable policy decision produced by FilterPolicyEngine.
+ */
+enum class FilterDecisionType {
+    ALLOW,
+    NUDGE_OFF_TOPIC,
+    IGNORE_NON_REEL,
+}
+
+data class FilterDecision(
+    val type: FilterDecisionType,
+    val classification: ClassificationResult?,
+    val reason: String,
+    val creatorHandle: String?,
+    val isCreatorRuleApplied: Boolean = false,
+)
+
+/**
+ * User-configured local preferences for the Mindful Feed Co-Pilot.
+ */
+data class UserFilterPreferences(
+    val isFilteringEnabled: Boolean = true,
+    val overlayEnabled: Boolean = true,
+    val selectedCategories: Set<ContentCategory> = setOf(
+        ContentCategory.TECHNOLOGY,
+        ContentCategory.EDUCATION,
+        ContentCategory.PROGRAMMING,
+        ContentCategory.SCIENCE,
+    ),
+    val strictness: FilterStrictness = FilterStrictness.BALANCED,
+    val allowlistedCreators: Set<String> = emptySet(),
+    val blocklistedCreators: Set<String> = emptySet(),
+    val customAllowKeywords: Set<String> = emptySet(),
+    val customBlockKeywords: Set<String> = emptySet(),
+)
+
+/**
+ * Aggregate local-only counters (zero raw captions or private text stored).
+ */
+data class SessionStats(
+    val totalReelsAnalyzed: Long = 0L,
+    val totalAllowed: Long = 0L,
+    val totalNudged: Long = 0L,
+)
+
+/**
+ * Anonymized diagnostic summary used in Experiment D & the Inspector tab
+ * to measure Instagram Reels accessibility feasibility without storing raw private text.
  */
 data class DiagnosticSnapshot(
     val id: Long,
@@ -59,4 +134,5 @@ data class DiagnosticSnapshot(
     val nodeCountVisited: Int,
     val extractionTimeMs: Long,
     val capturedAtEpochMs: Long,
+    val decisionSummary: String = "Read-only",
 )
