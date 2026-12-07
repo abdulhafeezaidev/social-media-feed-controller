@@ -2,44 +2,36 @@ package com.feedcontroller.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.feedcontroller.core.model.ContentCategory
-import com.feedcontroller.core.model.FilterActionMode
-import com.feedcontroller.core.model.FilterStrictness
-import com.feedcontroller.core.model.SessionStats
-import com.feedcontroller.core.model.UserFilterPreferences
+import com.feedcontroller.core.model.FocusFeedFormat
+import com.feedcontroller.core.model.FocusPreferences
+import com.feedcontroller.core.model.FocusStats
+import com.feedcontroller.core.model.FocusTopicPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Local-only persistent store for user preferences, Creator Memory, and aggregate counts.
- * Zero raw captions, hashtags, or private text are ever written to disk.
+ * Local-only persistent store for FocusFeed 1-Topic preferences & dopamine-sync stats.
  */
 object PreferencesRepository {
-    private const val PREFS_NAME = "feed_controller_prefs"
-    private const val KEY_FILTERING_ENABLED = "filtering_enabled"
-    private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
-    private const val KEY_ACTION_MODE = "action_mode"
-    private const val KEY_MAX_AUTO_SKIPS = "max_auto_skips"
-    private const val KEY_CATEGORIES = "selected_categories"
-    private const val KEY_STRICTNESS = "strictness"
-    private const val KEY_ALLOW_CREATORS = "allow_creators"
-    private const val KEY_BLOCK_CREATORS = "block_creators"
-    private const val KEY_ALLOW_KEYWORDS = "allow_keywords"
-    private const val KEY_BLOCK_KEYWORDS = "block_keywords"
-    private const val KEY_STAT_ANALYZED = "stat_analyzed"
-    private const val KEY_STAT_ALLOWED = "stat_allowed"
-    private const val KEY_STAT_NUDGED = "stat_nudged"
+    private const val PREFS_NAME = "focus_feed_prefs"
+    private const val KEY_SHIELD_ENABLED = "shield_enabled"
+    private const val KEY_TOPIC_TITLE = "topic_title"
+    private const val KEY_TOPIC_QUERY = "topic_query"
+    private const val KEY_FEED_FORMAT = "feed_format"
+    private const val KEY_BREAK_UNTIL = "break_until_ms"
+    private const val KEY_REDIRECTS_SAVED = "stat_redirects_saved"
+    private const val KEY_SESSIONS_STARTED = "stat_sessions_started"
 
     @Volatile
     private var prefs: SharedPreferences? = null
 
-    private val _preferences = MutableStateFlow(UserFilterPreferences())
-    val preferences: StateFlow<UserFilterPreferences> = _preferences.asStateFlow()
+    private val _preferences = MutableStateFlow(FocusPreferences())
+    val preferences: StateFlow<FocusPreferences> = _preferences.asStateFlow()
 
-    private val _stats = MutableStateFlow(SessionStats())
-    val stats: StateFlow<SessionStats> = _stats.asStateFlow()
+    private val _stats = MutableStateFlow(FocusStats())
+    val stats: StateFlow<FocusStats> = _stats.asStateFlow()
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -52,96 +44,58 @@ object PreferencesRepository {
         }
     }
 
-    fun setFilteringEnabled(enabled: Boolean) = updatePrefs { it.copy(isFilteringEnabled = enabled) }
-
-    fun setOverlayEnabled(enabled: Boolean) = updatePrefs { it.copy(overlayEnabled = enabled) }
-
-    fun setActionMode(mode: FilterActionMode) = updatePrefs { it.copy(actionMode = mode) }
-
-    fun setMaxConsecutiveAutoSkips(limit: Int) = updatePrefs { it.copy(maxConsecutiveAutoSkips = limit) }
-
-    fun toggleCategory(category: ContentCategory) = updatePrefs { current ->
-        val next = current.selectedCategories.toMutableSet()
-        if (!next.add(category)) next.remove(category)
-        current.copy(selectedCategories = next)
+    fun setShieldEnabled(enabled: Boolean) = updatePrefs {
+        it.copy(isShieldEnabled = enabled, breakUntilEpochMs = if (enabled) 0L else it.breakUntilEpochMs)
     }
 
-    fun setStrictness(strictness: FilterStrictness) = updatePrefs { it.copy(strictness = strictness) }
+    fun selectPresetTopic(preset: FocusTopicPreset) = updatePrefs {
+        it.copy(
+            activeTopicTitle = preset.displayName,
+            activeTopicQuery = preset.searchQuery,
+        )
+    }
 
-    fun trustCreator(handle: String) {
-        val normalized = normalizeHandle(handle) ?: return
-        updatePrefs { current ->
-            current.copy(
-                allowlistedCreators = current.allowlistedCreators + normalized,
-                blocklistedCreators = current.blocklistedCreators - normalized,
+    fun setCustomTopic(rawTopic: String) {
+        val cleaned = rawTopic.trim().takeIf { it.isNotEmpty() } ?: return
+        updatePrefs {
+            it.copy(
+                activeTopicTitle = cleaned,
+                activeTopicQuery = "$cleaned explained tutorial",
             )
         }
     }
 
-    fun muteCreator(handle: String) {
-        val normalized = normalizeHandle(handle) ?: return
-        updatePrefs { current ->
-            current.copy(
-                blocklistedCreators = current.blocklistedCreators + normalized,
-                allowlistedCreators = current.allowlistedCreators - normalized,
-            )
-        }
+    fun setFeedFormat(format: FocusFeedFormat) = updatePrefs {
+        it.copy(feedFormat = format)
     }
 
-    fun removeCreator(handle: String) {
-        val normalized = normalizeHandle(handle) ?: return
-        updatePrefs { current ->
-            current.copy(
-                allowlistedCreators = current.allowlistedCreators - normalized,
-                blocklistedCreators = current.blocklistedCreators - normalized,
-            )
-        }
+    fun startTemporaryBreak(durationMinutes: Int = 2) = updatePrefs {
+        val until = System.currentTimeMillis() + (durationMinutes * 60_000L)
+        it.copy(breakUntilEpochMs = until)
     }
 
-    fun addAllowKeyword(keyword: String) {
-        val cleaned = keyword.trim().lowercase().takeIf { it.isNotEmpty() } ?: return
-        updatePrefs { current ->
-            current.copy(
-                customAllowKeywords = current.customAllowKeywords + cleaned,
-                customBlockKeywords = current.customBlockKeywords - cleaned,
-            )
-        }
+    fun endBreakNow() = updatePrefs {
+        it.copy(breakUntilEpochMs = 0L)
     }
 
-    fun addBlockKeyword(keyword: String) {
-        val cleaned = keyword.trim().lowercase().takeIf { it.isNotEmpty() } ?: return
-        updatePrefs { current ->
-            current.copy(
-                customBlockKeywords = current.customBlockKeywords + cleaned,
-                customAllowKeywords = current.customAllowKeywords - cleaned,
-            )
-        }
-    }
-
-    fun removeKeyword(keyword: String) {
-        val cleaned = keyword.trim().lowercase()
-        updatePrefs { current ->
-            current.copy(
-                customAllowKeywords = current.customAllowKeywords - cleaned,
-                customBlockKeywords = current.customBlockKeywords - cleaned,
-            )
-        }
-    }
-
-    fun recordOutcome(wasNudged: Boolean) {
+    fun recordRedirectSaved() {
         _stats.update { current ->
-            val next = current.copy(
-                totalReelsAnalyzed = current.totalReelsAnalyzed + 1,
-                totalAllowed = current.totalAllowed + if (wasNudged) 0 else 1,
-                totalNudged = current.totalNudged + if (wasNudged) 1 else 0,
-            )
+            val next = current.copy(redirectsSaved = current.redirectsSaved + 1)
+            persistStats(next)
+            next
+        }
+    }
+
+    fun recordFocusSessionStarted() {
+        _stats.update { current ->
+            val next = current.copy(focusSessionsStarted = current.focusSessionsStarted + 1)
             persistStats(next)
             next
         }
     }
 
     fun resetStats() {
-        val empty = SessionStats()
+        val empty = FocusStats()
         _stats.value = empty
         persistStats(empty)
     }
@@ -152,7 +106,7 @@ object PreferencesRepository {
         return if (trimmed.startsWith("@")) trimmed else "@$trimmed"
     }
 
-    private fun updatePrefs(transform: (UserFilterPreferences) -> UserFilterPreferences) {
+    private fun updatePrefs(transform: (FocusPreferences) -> FocusPreferences) {
         _preferences.update { current ->
             val next = transform(current)
             persistPreferences(next)
@@ -160,63 +114,41 @@ object PreferencesRepository {
         }
     }
 
-    private fun loadPreferences(sp: SharedPreferences): UserFilterPreferences {
-        val default = UserFilterPreferences()
-        val storedCategories = sp.getStringSet(KEY_CATEGORIES, null)
-            ?.mapNotNull { name -> ContentCategory.entries.firstOrNull { it.name == name } }
-            ?.toSet()
-            ?: default.selectedCategories
+    private fun loadPreferences(sp: SharedPreferences): FocusPreferences {
+        val default = FocusPreferences()
+        val formatName = sp.getString(KEY_FEED_FORMAT, default.feedFormat.name)
+        val format = FocusFeedFormat.entries.firstOrNull { it.name == formatName } ?: default.feedFormat
 
-        val strictnessName = sp.getString(KEY_STRICTNESS, default.strictness.name)
-        val strictness = FilterStrictness.entries.firstOrNull { it.name == strictnessName }
-            ?: default.strictness
-
-        val actionModeName = sp.getString(KEY_ACTION_MODE, default.actionMode.name)
-        val actionMode = FilterActionMode.entries.firstOrNull { it.name == actionModeName }
-            ?: default.actionMode
-
-        return UserFilterPreferences(
-            isFilteringEnabled = sp.getBoolean(KEY_FILTERING_ENABLED, default.isFilteringEnabled),
-            overlayEnabled = sp.getBoolean(KEY_OVERLAY_ENABLED, default.overlayEnabled),
-            actionMode = actionMode,
-            maxConsecutiveAutoSkips = sp.getInt(KEY_MAX_AUTO_SKIPS, default.maxConsecutiveAutoSkips),
-            selectedCategories = storedCategories,
-            strictness = strictness,
-            allowlistedCreators = sp.getStringSet(KEY_ALLOW_CREATORS, emptySet()).orEmpty().toSet(),
-            blocklistedCreators = sp.getStringSet(KEY_BLOCK_CREATORS, emptySet()).orEmpty().toSet(),
-            customAllowKeywords = sp.getStringSet(KEY_ALLOW_KEYWORDS, emptySet()).orEmpty().toSet(),
-            customBlockKeywords = sp.getStringSet(KEY_BLOCK_KEYWORDS, emptySet()).orEmpty().toSet(),
+        return FocusPreferences(
+            isShieldEnabled = sp.getBoolean(KEY_SHIELD_ENABLED, default.isShieldEnabled),
+            activeTopicTitle = sp.getString(KEY_TOPIC_TITLE, default.activeTopicTitle) ?: default.activeTopicTitle,
+            activeTopicQuery = sp.getString(KEY_TOPIC_QUERY, default.activeTopicQuery) ?: default.activeTopicQuery,
+            feedFormat = format,
+            breakUntilEpochMs = sp.getLong(KEY_BREAK_UNTIL, 0L),
         )
     }
 
-    private fun persistPreferences(value: UserFilterPreferences) {
+    private fun persistPreferences(value: FocusPreferences) {
         val sp = prefs ?: return
         sp.edit()
-            .putBoolean(KEY_FILTERING_ENABLED, value.isFilteringEnabled)
-            .putBoolean(KEY_OVERLAY_ENABLED, value.overlayEnabled)
-            .putString(KEY_ACTION_MODE, value.actionMode.name)
-            .putInt(KEY_MAX_AUTO_SKIPS, value.maxConsecutiveAutoSkips)
-            .putStringSet(KEY_CATEGORIES, value.selectedCategories.map { it.name }.toSet())
-            .putString(KEY_STRICTNESS, value.strictness.name)
-            .putStringSet(KEY_ALLOW_CREATORS, value.allowlistedCreators)
-            .putStringSet(KEY_BLOCK_CREATORS, value.blocklistedCreators)
-            .putStringSet(KEY_ALLOW_KEYWORDS, value.customAllowKeywords)
-            .putStringSet(KEY_BLOCK_KEYWORDS, value.customBlockKeywords)
+            .putBoolean(KEY_SHIELD_ENABLED, value.isShieldEnabled)
+            .putString(KEY_TOPIC_TITLE, value.activeTopicTitle)
+            .putString(KEY_TOPIC_QUERY, value.activeTopicQuery)
+            .putString(KEY_FEED_FORMAT, value.feedFormat.name)
+            .putLong(KEY_BREAK_UNTIL, value.breakUntilEpochMs)
             .apply()
     }
 
-    private fun loadStats(sp: SharedPreferences): SessionStats = SessionStats(
-        totalReelsAnalyzed = sp.getLong(KEY_STAT_ANALYZED, 0L),
-        totalAllowed = sp.getLong(KEY_STAT_ALLOWED, 0L),
-        totalNudged = sp.getLong(KEY_STAT_NUDGED, 0L),
+    private fun loadStats(sp: SharedPreferences): FocusStats = FocusStats(
+        redirectsSaved = sp.getLong(KEY_REDIRECTS_SAVED, 0L),
+        focusSessionsStarted = sp.getLong(KEY_SESSIONS_STARTED, 0L),
     )
 
-    private fun persistStats(value: SessionStats) {
+    private fun persistStats(value: FocusStats) {
         val sp = prefs ?: return
         sp.edit()
-            .putLong(KEY_STAT_ANALYZED, value.totalReelsAnalyzed)
-            .putLong(KEY_STAT_ALLOWED, value.totalAllowed)
-            .putLong(KEY_STAT_NUDGED, value.totalNudged)
+            .putLong(KEY_REDIRECTS_SAVED, value.redirectsSaved)
+            .putLong(KEY_SESSIONS_STARTED, value.focusSessionsStarted)
             .apply()
     }
 }

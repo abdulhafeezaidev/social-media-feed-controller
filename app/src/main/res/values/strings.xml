@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Feed Controller</string>
-    <string name="accessibility_service_label">Feed Controller (Read-Only Inspector)</string>
+    <string name="app_name">FocusFeed</string>
+    <string name="accessibility_service_label">FocusFeed (Dopamine Sync Shield)</string>
 </resources>

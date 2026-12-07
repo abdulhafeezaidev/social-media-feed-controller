@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- PRIVACY LAW: Zero INTERNET permission in MVP. All processing stays strictly on-device. -->
-    <!-- Optional permission for non-intrusive Mindful Co-Pilot floating nudge banner. -->
+    <!-- Used strictly to load the embedded 1-Topic YouTube Focus Feed player. Zero telemetry/tracking. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Used for the calm Dopamine Redirect Shield when opening random Reels/Shorts feeds. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
@@ -13,7 +14,9 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">Reads visible captions, titles, and hashtags on Instagram Reels, Facebook Reels, and YouTube Shorts locally on your device to help filter your feed. Never reads DMs, passwords, browsers, or keystrokes, and never sends data off your device.</string>
+    <string name="accessibility_service_description">Detects when you open Instagram Reels, Facebook Reels, or YouTube Shorts so FocusFeed can offer a 1-tap redirect back to your chosen 1-Topic Focus Feed. Never performs automated swiping, never reads browsers, passwords, or keystrokes, and never sends accessibility data off your device.</string>
 </resources>
